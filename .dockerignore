@@ -3,6 +3,7 @@
 .freebuff
 node_modules
 fixtures
+examples
 test
 docs
 CHANGELOG.md

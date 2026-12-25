@@ -96,7 +96,9 @@ npm run check
 - `server.js` — local static file server for the web interface.
 - `Dockerfile.cli`, `Dockerfile.web` — container images.
 - `fixtures/wireguard/`, `fixtures/strongswan/` — synthetic configurations
-  with placeholder keys and secrets.
+  with placeholder keys and secrets, used by the tests.
+- `examples/` — commented example configurations for manual use (safe and
+  risky WireGuard and strongSwan samples). See `examples/README.md`.
 - `test/` — unit, regression, redaction and CLI/engine parity tests.
 - `docs/RULES.md` — rule list, fixtures and parser diagnostics.
 - `docs/BASELINES.md` — profile sources and version metadata.

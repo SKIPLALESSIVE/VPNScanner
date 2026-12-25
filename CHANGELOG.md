@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased
+
+- Added `examples/`: synthetic, commented example configurations for WireGuard
+  and strongSwan (safe and risky demos) with an `examples/README.md` note.
+  Examples are documentation, not test fixtures.
+- `.dockerignore` now excludes `examples/` from the image build context.
+
 ## 0.2.0 — 2026-12-24
 
 - Added strongSwan `swanctl.conf` parser (`parser-strongswan.js`): nested
