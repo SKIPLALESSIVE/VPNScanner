@@ -10,6 +10,7 @@ const HOST = process.env.HOST ?? "127.0.0.1";
 const ROOT = resolve(process.cwd());
 const MOUNTS = [
   { prefix: "/src/core/", dir: resolve(ROOT, "src/core") },
+  { prefix: "/docs/", dir: resolve(ROOT, "docs") },
   { prefix: "/", dir: resolve(ROOT, "web") },
 ];
 const TYPES = {
@@ -17,6 +18,7 @@ const TYPES = {
   ".js": "text/javascript; charset=utf-8",
   ".css": "text/css; charset=utf-8",
   ".json": "application/json; charset=utf-8",
+  ".md": "text/plain; charset=utf-8",
 };
 
 function resolvePath(urlPath) {

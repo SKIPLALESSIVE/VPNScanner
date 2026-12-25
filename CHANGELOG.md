@@ -29,6 +29,10 @@
 - Added fixtures `fixtures/strongswan/pqc-hybrid.conf` and
   `fixtures/strongswan/cnsa2-aligned.conf`, and tests for baselines, PQC rules,
   normalizer, generator and new CLI options.
+- Redesigned the web interface: new layout and styles, baseline card with
+  shield logo and rule list, read-baseline panel, status summary, copy buttons.
+  The web server serves `docs/` read-only at `/docs/`, and the web image now
+  includes `docs/` for the baseline documentation links.
 - Updated `AGENTS.md`, `README.md`, `docs/RULES.md`, `docs/BASELINES.md`.
 
 ## Unreleased

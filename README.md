@@ -104,7 +104,9 @@ docker run --rm -p 127.0.0.1:8787:8787 vpnscan-web:local
 
 The web container serves static files only, writes nothing, and runs as user
 `node`. Publish the port on `127.0.0.1` unless you intend to expose it. The
-image contains only `package.json`, `server.js`, `web/` and `src/core/`.
+image contains only `package.json`, `server.js`, `web/`, `src/core/` and `docs/`.
+The docs are served read-only at `/docs/`, for example `/docs/BASELINES.md`,
+so the baseline links in the web page work without any external request.
 
 Server environment variables: `HOST` (default `127.0.0.1` in `server.js`,
 `0.0.0.0` in the image) and `PORT` (default `8787`).

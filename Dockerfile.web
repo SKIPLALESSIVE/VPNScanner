@@ -11,6 +11,7 @@ WORKDIR /app
 COPY package.json server.js ./
 COPY src/core ./src/core
 COPY web ./web
+COPY docs ./docs
 
 ENV NODE_ENV=production \
     HOST=0.0.0.0 \

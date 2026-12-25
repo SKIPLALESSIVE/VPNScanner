@@ -1,18 +1,28 @@
 import {
-  analyze, BASELINES, DEFAULT_BASELINE, generateConfig, TEMPLATES, reorderConfig,
+  analyze, BASELINES, DEFAULT_BASELINE, generateConfig, reorderConfig,
+  RULES_BY_ID, TEMPLATES,
 } from "/src/core/index.js";
 
 const fileInput = document.getElementById("file-input");
 const contentInput = document.getElementById("content-input");
 const baselineSelect = document.getElementById("baseline-select");
+const baselinePanel = document.getElementById("baseline-panel");
+const baselineTitle = document.getElementById("baseline-title");
+const baselineVersion = document.getElementById("baseline-version");
+const baselinePublisher = document.getElementById("baseline-publisher");
+const baselinePublished = document.getElementById("baseline-published");
+const baselineRules = document.getElementById("baseline-rules");
 const scanBtn = document.getElementById("scan-btn");
 const reorderBtn = document.getElementById("reorder-btn");
 const clearBtn = document.getElementById("clear-btn");
 const errorEl = document.getElementById("error");
 const reorderResult = document.getElementById("reorder-result");
 const reorderOutput = document.getElementById("reorder-output");
+const copyReorderBtn = document.getElementById("copy-reorder-btn");
+const copyReorderStatus = document.getElementById("copy-reorder-status");
 const reportSection = document.getElementById("report-section");
 const metaEl = document.getElementById("report-meta");
+const summaryEl = document.getElementById("report-summary");
 const findingsEl = document.getElementById("report-findings");
 const pqcEl = document.getElementById("report-pqc");
 const skippedEl = document.getElementById("report-skipped");
@@ -21,6 +31,8 @@ const templateSelect = document.getElementById("template-select");
 const generateBtn = document.getElementById("generate-btn");
 const generatorError = document.getElementById("generator-error");
 const generatorOutput = document.getElementById("generator-output");
+const copyGeneratorBtn = document.getElementById("copy-generator-btn");
+const copyGeneratorStatus = document.getElementById("copy-generator-status");
 
 const MAX_BYTES = 64 * 1024;
 let loadedFilename = null;
@@ -45,11 +57,29 @@ function el(tag, attrs = {}, text) {
   for (const [k, v] of Object.entries(attrs)) {
     if (k === "class") node.className = v;
     else if (k.startsWith("data-")) node.setAttribute(k, v);
+    else if (k === "title") node.title = v;
     else node[k] = v;
   }
   if (text !== undefined) node.textContent = text;
   return node;
 }
+
+function renderBaselineCard(baselineId) {
+  const b = BASELINES[baselineId] ?? BASELINES[DEFAULT_BASELINE];
+  baselinePanel.dataset.baseline = b.id;
+  baselineTitle.textContent = b.title;
+  baselineVersion.textContent = b.version;
+  baselinePublisher.textContent = b.publisher;
+  baselinePublished.textContent = b.published;
+  baselineRules.replaceChildren();
+  for (const id of b.rules) {
+    const title = RULES_BY_ID[id]?.title ?? id;
+    baselineRules.append(el("span", { class: "rule-chip", title }, id));
+  }
+}
+
+renderBaselineCard(DEFAULT_BASELINE);
+baselineSelect.addEventListener("change", () => renderBaselineCard(baselineSelect.value));
 
 function showError(message) {
   errorEl.textContent = message;
@@ -59,10 +89,25 @@ function showError(message) {
 function clearReport() {
   reportSection.hidden = true;
   metaEl.replaceChildren();
+  summaryEl.replaceChildren();
   findingsEl.replaceChildren();
   pqcEl.replaceChildren();
   skippedEl.replaceChildren();
   limitsEl.replaceChildren();
+}
+
+async function copyOutput(textarea, statusEl) {
+  if (!textarea.value) {
+    statusEl.textContent = "Nothing to copy yet.";
+    return;
+  }
+  try {
+    await navigator.clipboard.writeText(textarea.value);
+    statusEl.textContent = "Copied to clipboard.";
+  } catch {
+    textarea.select();
+    statusEl.textContent = "Automatic copy failed. The text is selected: press Ctrl+C.";
+  }
 }
 
 fileInput.addEventListener("change", async () => {
@@ -82,6 +127,7 @@ clearBtn.addEventListener("click", () => {
   contentInput.value = "";
   reorderOutput.value = "";
   reorderResult.hidden = true;
+  copyReorderStatus.textContent = "";
   loadedFilename = null;
   errorEl.hidden = true;
   clearReport();
@@ -96,6 +142,7 @@ reorderBtn.addEventListener("click", () => {
   errorEl.hidden = true;
   reorderResult.hidden = true;
   reorderOutput.value = "";
+  copyReorderStatus.textContent = "";
   try {
     const result = reorderConfig({ content, filename: loadedFilename });
     if (!result.ok) {
@@ -110,9 +157,12 @@ reorderBtn.addEventListener("click", () => {
   }
 });
 
+copyReorderBtn.addEventListener("click", () => copyOutput(reorderOutput, copyReorderStatus));
+
 generateBtn.addEventListener("click", () => {
   generatorError.hidden = true;
   generatorOutput.value = "";
+  copyGeneratorStatus.textContent = "";
   try {
     const result = generateConfig(templateSelect.value, { baseline: baselineSelect.value });
     if (!result.ok) {
@@ -126,6 +176,8 @@ generateBtn.addEventListener("click", () => {
     generatorError.hidden = false;
   }
 });
+
+copyGeneratorBtn.addEventListener("click", () => copyOutput(generatorOutput, copyGeneratorStatus));
 
 scanBtn.addEventListener("click", () => {
   const content = contentInput.value;
@@ -145,6 +197,7 @@ scanBtn.addEventListener("click", () => {
 
 function renderReport(report) {
   metaEl.replaceChildren();
+  summaryEl.replaceChildren();
   findingsEl.replaceChildren();
   pqcEl.replaceChildren();
   skippedEl.replaceChildren();
@@ -160,10 +213,19 @@ function renderReport(report) {
   metaEl.append(dl);
 
   if (report.profile.fallbackToDefault && report.profile.requested !== DEFAULT_BASELINE) {
-    metaEl.append(el("p", { class: "error" }, `Requested baseline "${report.profile.requested}" is not available. The default baseline was used.`));
+    metaEl.append(el("p", { class: "alert error" },
+      `Requested baseline "${report.profile.requested}" is not available. The default baseline was used.`));
   }
 
-  metaEl.append(el("h3", {}, "Findings"));
+  const counts = new Map();
+  for (const f of report.findings) counts.set(f.status, (counts.get(f.status) ?? 0) + 1);
+  for (const status of ["fail", "warning", "inconclusive", "pass", "not_applicable", "unsupported"]) {
+    if (!counts.has(status)) continue;
+    summaryEl.append(el("span", { class: `stat status-${status}` }, `${counts.get(status)} ${status}`));
+  }
+  summaryEl.append(el("span", { class: "stat" }, `${report.findings.length} finding(s) evaluated`));
+
+  findingsEl.append(el("h3", {}, "Findings"));
   if (report.findings.length === 0) {
     findingsEl.append(el("p", {}, "No rule was evaluated."));
   }
@@ -208,7 +270,7 @@ function renderReport(report) {
   if (pqcFindings.length === 0) {
     pqcEl.append(el("p", {}, "No PQC or CNSA rule was evaluated for this input and baseline."));
   } else {
-    const ul = el("ul", { class: "pqc-summary" });
+    const ul = el("ul");
     for (const f of pqcFindings) {
       ul.append(el("li", {}, `${f.ruleId} (${f.status}, severity: ${f.severity}): ${f.detail}`));
     }
@@ -238,4 +300,5 @@ function renderReport(report) {
   }
   limitsEl.append(el("h3", {}, "Limitations"), el("p", { class: "notice" }, report.limitationNotice));
   reportSection.hidden = false;
+  reportSection.scrollIntoView({ behavior: "smooth", block: "start" });
 }
