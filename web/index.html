@@ -1,0 +1,40 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'">
+  <title>VPN Configuration Scanner</title>
+  <link rel="stylesheet" href="/styles.css">
+</head>
+<body>
+  <main>
+    <h1>VPN Configuration Scanner</h1>
+    <p class="lead">Static analysis of WireGuard and strongSwan swanctl configuration files. Analysis runs in your browser. Nothing is uploaded or stored.</p>
+
+    <section aria-labelledby="input-heading">
+      <h2 id="input-heading">Input</h2>
+      <div class="row">
+        <label for="file-input">Choose a WireGuard <code>.conf</code> file:</label>
+        <input id="file-input" type="file" accept=".conf,.wg,text/plain">
+      </div>
+      <label for="content-input">Or paste the configuration:</label>
+      <textarea id="content-input" rows="10" spellcheck="false" placeholder="[Interface]&#10;PrivateKey = ...&#10;..."></textarea>
+      <div class="row">
+        <button id="scan-btn" type="button">Analyze</button>
+        <button id="clear-btn" type="button" class="secondary">Clear</button>
+      </div>
+      <p id="error" class="error" role="alert" hidden></p>
+    </section>
+
+    <section aria-labelledby="report-heading" hidden id="report-section">
+      <h2 id="report-heading">Report</h2>
+      <div id="report-meta"></div>
+      <div id="report-findings"></div>
+      <div id="report-skipped"></div>
+      <div id="report-limits"></div>
+    </section>
+  </main>
+  <script type="module" src="/app.js"></script>
+</body>
+</html>

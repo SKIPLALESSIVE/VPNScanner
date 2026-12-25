@@ -1,0 +1,13 @@
+.git
+.gitignore
+.freebuff
+node_modules
+fixtures
+test
+docs
+CHANGELOG.md
+AGENTS.md
+README.md
+Dockerfile.*
+.dockerignore
+*.log

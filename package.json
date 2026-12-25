@@ -1,0 +1,21 @@
+{
+  "name": "vpn-configuration-scanner",
+  "version": "0.2.0",
+  "description": "Defensive, local-first static scanner for VPN configuration files",
+  "type": "module",
+  "license": "GPL-3.0-or-later",
+  "bin": {
+    "vpnscan": "./src/cli.js"
+  },
+  "scripts": {
+    "test": "node --test test/",
+    "check": "node --check src/cli.js && node --check src/core/engine.js && node --check src/core/parser-strongswan.js",
+    "web": "node server.js",
+    "scan": "node src/cli.js",
+    "docker:cli": "docker build -f Dockerfile.cli -t vpnscan-cli:local .",
+    "docker:web": "docker build -f Dockerfile.web -t vpnscan-web:local ."
+  },
+  "engines": {
+    "node": ">=20"
+  }
+}

@@ -1,0 +1,92 @@
+# Rules — `vpn-core` 2026.12.2
+
+Statuses: `pass`, `fail`, `warning`, `not_applicable`, `unsupported`, `inconclusive`.
+Absence of `fail` is not a `pass`. An ambiguous or malformed security-relevant
+input yields `inconclusive`, not a guessed value. Rules are filtered by the
+detected format.
+
+All evidence is redacted: secret directive values (`PrivateKey`, `PresharedKey`,
+`secret`, passwords, tokens, PINs) are replaced by `[REDACTED]` before leaving
+the parser.
+
+## WireGuard (`appliesTo: wireguard`)
+
+| ID | Severity | Status on match | Check |
+|----|----------|-----------------|-------|
+| WG-001 | high | fail | `[Interface]` has no `PrivateKey`, or the value is not a valid 32-byte base64 key. |
+| WG-002 | medium | warning | A `[Peer]` has no `PresharedKey`. |
+| WG-003 | medium | warning | A peer routes `0.0.0.0/0` or `::/0` and `[Interface]` has no `DNS`. |
+| WG-004 | high | inconclusive | Duplicate singleton directive, invalid value, malformed line, missing or duplicated `[Interface]`. |
+| WG-005 | medium | warning | File mode allows group or other access (`mode & 0o077`). Only when file metadata is supplied (CLI). |
+| WG-006 | low | unsupported | A directive is not in the supported set for its section. Not evaluated. |
+| WG-007 | high | fail | A `[Peer]` has no valid `PublicKey` or no valid `AllowedIPs`. |
+
+Parser diagnostics: `EMPTY_INPUT`, `TOO_LARGE`, `TOO_MANY_LINES`,
+`ENCODING_INVALID`, `TOO_MANY_PEERS`, `TOO_MANY_DIRECTIVES`,
+`MISSING_SECTION_HEADER`, `UNKNOWN_SECTION`, `MISSING_INTERFACE`,
+`DIRECTIVE_OUTSIDE_SECTION`, `MALFORMED_LINE`, `EMPTY_VALUE`, `INVALID_KEY`,
+`INVALID_VALUE`, `DUPLICATE_DIRECTIVE`, `DUPLICATE_SECTION`, `UNKNOWN_KEY`.
+
+Limits: 64 KiB, 2000 lines, 64 peers, 32 `AllowedIPs` lines per peer. Hooks
+(`PreUp`, `PostUp`, `PreDown`, `PostDown`) are recorded but never executed or
+evaluated.
+
+## strongSwan `swanctl.conf` (`appliesTo: strongswan`)
+
+| ID | Severity | Status on match | Check |
+|----|----------|-----------------|-------|
+| SW-001 | high | fail | Explicit `proposals`, `esp_proposals` or `ah_proposals` contains a weak keyword: `null`, `des`, `3des`, `blowfish*`, `cast128`, `md5`, `md5_128`, `sha1`, `sha1_160`, `rc4`, `modp768`, `modp1024`, `modp1024s160`, `modp1536`, `modp2048s224`, `ecp192`. |
+| SW-002 | medium | warning | Explicit `esp_proposals` contains a proposal with no DH group, `none`, or `default` (default includes `none` since strongSwan 6.0.2). Absent `esp_proposals` gives `not_applicable`. |
+| SW-003 | medium | warning | A connection sets `version = 1`, `version = 0` or `aggressive = yes`. |
+| SW-004 | medium | warning | A `local` or `remote` block sets `auth = psk` (or a `psk-*` variant). |
+| SW-005 | medium | warning | A `secrets` block has an inline `secret` value, or secrets exist and the file mode allows group or other access (CLI file input only). |
+| SW-006 | high | inconclusive | Duplicate singleton key or duplicate name, invalid value, malformed/unclosed line, or unresolved section inheritance (`name : refs {`). |
+| SW-007 | low | unsupported | Unknown setting, unknown block/section, unknown template content, or an `include` directive (not resolved). |
+
+Parser diagnostics: `EMPTY_INPUT`, `TOO_LARGE`, `TOO_MANY_LINES`,
+`ENCODING_INVALID`, `TOO_MANY_CONNECTIONS`, `TOO_MANY_CHILDREN`,
+`TOO_MANY_SECRETS`, `TOO_MANY_POOLS`, `TOO_DEEP`, `MALFORMED_LINE`,
+`MALFORMED_HEADER`, `UNTERMINATED_QUOTE`, `UNCLOSED_BLOCK`, `STRAY_BRACE`,
+`EMPTY_VALUE`, `INVALID_VALUE`, `DUPLICATE_KEY`, `DUPLICATE_SECTION`,
+`DUPLICATE_NAME`, `UNKNOWN_KEY`, `UNKNOWN_BLOCK`, `UNKNOWN_SECTION`,
+`INCLUDE_NOT_RESOLVED`, `INHERITANCE_UNRESOLVED`, `NO_SUPPORTED_SECTION`.
+
+Limits: 64 KiB, 2000 lines, nesting depth 8, 64 connections, 64 children per
+connection, 64 secrets, 64 pools. Top-level `*-defaults` templates are recorded
+but not evaluated. Includes and section references are never resolved.
+
+`default` proposal keyword is not flagged by SW-001. It is flagged by SW-002
+because strongSwan default ESP proposals include `none` (PFS optional). When
+`esp_proposals` is absent, strongSwan default proposals apply and SW-002 is
+`not_applicable`.
+
+## Fixtures
+
+WireGuard (`fixtures/wireguard/`):
+
+| File | Purpose |
+|------|---------|
+| `good.conf` | True negative for WG-001..004, 006, 007. |
+| `split-tunnel-no-psk.conf` | WG-002 true positive; WG-003 negative. |
+| `full-tunnel-no-dns.conf` | WG-003 true positive. |
+| `missing-privatekey.conf` | WG-001 true positive. |
+| `duplicate-directive.conf` | WG-004 true positive. |
+| `malformed.conf` | WG-004 and WG-006 true positives. |
+| `peer-missing-allowedips.conf` | WG-007 true positive. |
+| `truncated.conf` | Interface-only input; peer rules `not_applicable`. |
+
+strongSwan (`fixtures/strongswan/`):
+
+| File | Purpose |
+|------|---------|
+| `good.conf` | True negative for SW-001..004, 006, 007. |
+| `weak-algorithms.conf` | SW-001, SW-003, SW-004 true positives. |
+| `esp-no-pfs.conf` | SW-002 true positive. |
+| `secrets-inline.conf` | SW-005 true positive; redaction check. |
+| `duplicate-key.conf` | SW-006 true positive. |
+| `inheritance.conf` | SW-006 true positive (unresolved inheritance). |
+| `includes.conf` | SW-007 true positive (unknown setting, include). |
+| `unterminated.conf` | Parser error, fail closed. |
+
+All fixtures use synthetic placeholder keys and secrets. Never add real keys,
+secrets or customer configurations.
