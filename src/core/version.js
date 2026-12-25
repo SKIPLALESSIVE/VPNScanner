@@ -1,4 +1,4 @@
-export const SCANNER_VERSION = "0.5.0";
+export const SCANNER_VERSION = "0.5.1";
 export const FORMATS = {
   wireguard: {
     id: "wireguard",
@@ -49,7 +49,7 @@ export const REFERENTIALS = {
     description: "Generic hardening baseline for WireGuard, strongSwan, FortiGate and pfSense/OPNsense.",
     version: "2026.12.5",
     publisher: "VPN Configuration Scanner project",
-    title: "Project baseline (WireGuard + strongSwan + FortiGate + pfSense)",
+    title: "Project baseline (WireGuard + strongSwan + FortiGate + pfSense/OPNsense)",
     published: "2026-12-25",
     retrieved: "2026-12-25",
     ruleSet: RULE_SET.id,
@@ -59,6 +59,7 @@ export const REFERENTIALS = {
       { title: "strongSwan - Algorithm Proposals", url: "https://docs.strongswan.org/docs/latest/config/proposals.html" },
       { title: "Fortinet - FortiOS CLI Reference", url: "https://docs.fortinet.com/document/fortigate/7.6.0/cli-reference" },
       { title: "pfSense - IPsec documentation", url: "https://docs.netgate.com/pfsense/en/latest/vpn/ipsec/index.html" },
+      { title: "OPNsense - Virtual Private Networks (IPsec)", url: "https://docs.opnsense.org/manual/vpnet.html" },
     ],
   },
   anssi: {

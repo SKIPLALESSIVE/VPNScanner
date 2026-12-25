@@ -81,7 +81,7 @@ tests. The manifest cannot carry executable logic.
 All referentials below are project interpretations of public guidance. None
 is a qualification, certification or regulatory compliance result.
 
-## `default` — Project baseline (WireGuard + strongSwan + FortiGate + pfSense, project profile)
+## `default` — Project baseline (WireGuard + strongSwan + FortiGate + pfSense/OPNsense, project profile)
 
 - Referential version: `2026.12.5`, published `2026-12-25`, retrieved `2026-12-25`.
 - Publisher: VPN Configuration Scanner project.

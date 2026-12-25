@@ -14,6 +14,7 @@ function fillWireGuardPlaceholders(content) {
 test("templates are listed and generate placeholder-only configurations", () => {
   assert.deepEqual(TEMPLATES.map((t) => t.id), [
     "wireguard-client", "wireguard-site-to-site", "strongswan-site-to-site",
+    "fortigate-site-to-site", "pfsense-site-to-site",
   ]);
   for (const t of TEMPLATES) {
     const referential = t.format === "wireguard" ? "anssi" : "nist";
@@ -34,6 +35,10 @@ test("generator rejects unknown templates, unknown referentials and mismatches",
   assert.equal(generateConfig("wireguard-client", { referential: "cnsa2" }).ok, false);
   assert.equal(generateConfig("strongswan-site-to-site", { referential: "bogus" }).ok, false);
   assert.equal(generateConfig("strongswan-site-to-site", { referential: "cnsa2" }).ok, true);
+  assert.equal(generateConfig("fortigate-site-to-site", { referential: "cnsa2" }).ok, false);
+  assert.equal(generateConfig("pfsense-site-to-site", { referential: "cnsa2" }).ok, false);
+  assert.equal(generateConfig("fortigate-site-to-site").ok, true);
+  assert.equal(generateConfig("pfsense-site-to-site").ok, true);
 });
 
 test("generated strongSwan template passes each referential and option combination", () => {
@@ -82,6 +87,31 @@ test("generated WireGuard templates pass each allowed referential and option com
           else assert.equal(find(report, "PQ-001"), undefined);
           if (dr) assert.equal(find(report, "DR-001").status, "pass");
           else assert.equal(find(report, "DR-001"), undefined);
+        }
+      }
+    }
+  }
+});
+
+test("generated FortiGate and pfSense/OPNsense templates pass default and aligned referentials", () => {
+  const cases = [
+    { id: "fortigate-site-to-site", rules: ["FG-001", "FG-002", "FG-003", "FG-005", "FG-006"], na: "FG-004" },
+    { id: "pfsense-site-to-site", rules: ["PF-001", "PF-002", "PF-003", "PF-005", "PF-006"], na: "PF-004" },
+  ];
+  for (const c of cases) {
+    for (const referential of ["default", "anssi", "nist", "bsi"]) {
+      for (const pqc of [true, false]) {
+        for (const dr of [true, false]) {
+          const res = generateConfig(c.id, { referential, pqc, dr });
+          assert.equal(res.ok, true, `${c.id}/${referential}`);
+          assert.match(res.content, /<REPLACE_WITH_/);
+          const report = analyze({ content: res.content }, { referential, pqc, dr });
+          assert.equal(report.analysisStatus, "completed", `${c.id}/${referential}/${pqc}/${dr}`);
+          for (const ruleId of c.rules) {
+            assert.equal(find(report, ruleId).status, "pass", `${c.id}/${referential}: ${ruleId}`);
+          }
+          assert.equal(find(report, c.na).status, "not_applicable", `${c.id}/${referential}: ${c.na}`);
+          assert.equal(report.findings.some((f) => /^PQ-|^DR-/.test(f.ruleId)), false);
         }
       }
     }

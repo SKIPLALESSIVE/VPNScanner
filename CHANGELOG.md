@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.5.1 — 2026-12-25
+
+- Generator: added `fortigate-site-to-site` and `pfsense-site-to-site`
+  templates (certificate authentication, IKEv2, explicit strong proposal,
+  PFS, placeholders only, no PSK). Both work with the default referential and
+  with `anssi`, `nist` and `bsi`; `cnsa2` still rejects them.
+- Default referential: added the OPNsense IPsec documentation source and
+  updated the title to mention pfSense/OPNsense.
+- Tests and docs updated (96 tests).
+
 ## 0.5.0 — 2026-12-25
 
 - Added FortiGate IPsec CLI parser (`parser-fortigate.js`) for `config vpn ipsec

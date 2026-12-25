@@ -5,7 +5,7 @@ risky settings, explains their impact and gives precise remediation. Files are
 processed locally: the CLI reads a local file and the web interface analyzes in
 the browser. Nothing is uploaded or persisted.
 
-Supported formats (v0.5.0):
+Supported formats (v0.5.1):
 
 - WireGuard / wg-quick (`[Interface]`, `[Peer]`)
 - strongSwan `swanctl.conf` (`connections`, `secrets`, `pools`)
@@ -74,9 +74,14 @@ mode `600`. Do not paste the output into reports or tickets.
 
 `--generate <template>` prints a secure template with `<...>` placeholders only.
 No key or secret is generated. Templates: `wireguard-client`,
-`wireguard-site-to-site`, `strongswan-site-to-site`. The selected referential
-and PQC/DR options control the proposal keywords (hybrid ML-KEM-768 with PQC,
-ML-KEM-1024 for `cnsa2` with PQC, no ML-KEM with `--no-pqc`).
+`wireguard-site-to-site`, `strongswan-site-to-site`, `fortigate-site-to-site`
+and `pfsense-site-to-site`. Templates use the default referential when
+`--referential` is omitted; FortiGate and pfSense/OPNsense templates also work
+with `anssi`, `nist` and `bsi`. The selected referential and PQC/DR options
+control the strongSwan proposal keywords (hybrid ML-KEM-768 with PQC,
+ML-KEM-1024 for `cnsa2` with PQC, no ML-KEM with `--no-pqc`). FortiGate and
+pfSense/OPNsense templates emit no post-quantum keyword and say so in a
+comment.
 
 Remote referentials: `--referentials-url <url>` (or
 `VPNSCAN_REFERENTIALS_URL`) fetches a JSON manifest of referential metadata and

@@ -138,7 +138,11 @@ Feature-specific privacy rules:
   templates, unknown baselines and baselines that do not apply to a template.
   Template compatibility is derived from the referential's base rules for the
   template format (for example a referential without `WG-001` cannot generate
-  a WireGuard template).
+  a WireGuard template). Templates exist for WireGuard, strongSwan, FortiGate
+  and pfSense/OPNsense; all work with `default`, and FortiGate/pfSense
+  templates also work with `anssi`, `nist` and `bsi`. FortiGate and
+  pfSense/OPNsense templates must not emit a post-quantum keyword; they state
+  that limitation in a comment.
 - Do not implement custom cryptographic primitives or key generation in the
   scanner.
 
