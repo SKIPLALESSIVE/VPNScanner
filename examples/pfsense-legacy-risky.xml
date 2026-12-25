@@ -1,0 +1,28 @@
+<?xml version="1.0"?>
+<!-- Synthetic pfSense/OPNsense config.xml example for manual tests. Placeholder secret only. -->
+<!-- Scan it with: node src/cli.js examples/pfsense-legacy-risky.xml --referential nist -->
+<pfsense>
+  <version>23.09</version>
+  <ipsec>
+    <phase1>
+      <ikeid>1</ikeid>
+      <iketype>ikev1</iketype>
+      <interface>wan</interface>
+      <authentication_method>pre_shared_key</authentication_method>
+      <pre-shared-key>SYNTHETIC-XML-PSK-PLACEHOLDER-EXAMPLE</pre-shared-key>
+      <encryption-algorithm>
+        <name>3des</name>
+      </encryption-algorithm>
+      <hash-algorithm>sha1</hash-algorithm>
+      <dhgroup>5</dhgroup>
+    </phase1>
+    <phase2>
+      <ikeid>1</ikeid>
+      <pfsgroup>0</pfsgroup>
+      <encryption-algorithm-option>
+        <name>des</name>
+      </encryption-algorithm-option>
+      <hash-algorithm-option>hmac_md5</hash-algorithm-option>
+    </phase2>
+  </ipsec>
+</pfsense>

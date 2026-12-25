@@ -9,6 +9,11 @@ export function formatTextReport(report) {
   out.push(`Scanner version: ${report.scannerVersion}`);
   out.push(`Rule set: ${report.ruleSetId} ${report.ruleSetVersion}`);
   out.push(`Referential: ${report.profile.id} (${report.profile.version}) - ${report.profile.title}`);
+  if (report.profile.source?.type === "remote" && report.profile.source.url) {
+    out.push(`Referential source: remote (${report.profile.source.url})`);
+  } else {
+    out.push("Referential source: embedded");
+  }
   const opts = report.options ?? {};
   out.push(`Options: PQC ${opts.pqc ? "enabled" : "disabled"}, DR ${opts.dr ? "enabled" : "disabled"}`);
   if (report.profile.fallbackToDefault && report.profile.requested !== "default") {

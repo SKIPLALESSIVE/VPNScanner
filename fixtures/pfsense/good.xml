@@ -1,0 +1,28 @@
+<?xml version="1.0"?>
+<!-- Synthetic pfSense/OPNsense config.xml for tests. No real secret. -->
+<pfsense>
+  <version>23.09</version>
+  <ipsec>
+    <phase1>
+      <ikeid>1</ikeid>
+      <iketype>ikev2</iketype>
+      <interface>wan</interface>
+      <authentication_method>cert</authentication_method>
+      <encryption-algorithm>
+        <name>aes</name>
+        <keylen>256</keylen>
+      </encryption-algorithm>
+      <hash-algorithm>sha256</hash-algorithm>
+      <dhgroup>14</dhgroup>
+    </phase1>
+    <phase2>
+      <ikeid>1</ikeid>
+      <pfsgroup>14</pfsgroup>
+      <encryption-algorithm-option>
+        <name>aes</name>
+        <keylen>256</keylen>
+      </encryption-algorithm-option>
+      <hash-algorithm-option>hmac_sha256</hash-algorithm-option>
+    </phase2>
+  </ipsec>
+</pfsense>

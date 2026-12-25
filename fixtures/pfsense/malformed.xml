@@ -1,0 +1,10 @@
+<?xml version="1.0"?>
+<!-- Synthetic malformed config.xml. No real secret. -->
+<pfsense>
+  <ipsec>
+    <phase1>
+      <ikeid>1</ikeid>
+      <iketype>ikev2</iketype>
+      <encryption-algorithm><name>aes</name><keylen>256</keylen></encryption-algorithm>
+    </phase1>
+  </ipsec>

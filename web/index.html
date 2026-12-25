@@ -25,9 +25,16 @@
         <a href="#scan">Scan</a>
         <a href="#report-section">Report</a>
         <a href="#generator">Generator</a>
-        <a href="/docs/BASELINES.md" target="_blank" rel="noopener noreferrer">Referentials docs</a>
-        <a href="/docs/RULES.md" target="_blank" rel="noopener noreferrer">Rules docs</a>
       </nav>
+      <button id="open-library-btn" type="button" class="library-trigger">
+        <span class="library-trigger-icon" aria-hidden="true">
+          <svg viewBox="0 0 24 24"><path d="M4 5.5A2.5 2.5 0 0 1 6.5 3H19v15.5H6.5A2.5 2.5 0 0 0 4 21V5.5Z" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"/><path d="M4 18.5A2.5 2.5 0 0 1 6.5 16H19" fill="none" stroke="currentColor" stroke-width="1.7"/><path d="M8 7.5h7M8 10.5h5" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg>
+        </span>
+        <span>
+          <strong>Referentials &amp; sources</strong>
+          <small>Official links and guides</small>
+        </span>
+      </button>
       <div class="privacy-card">
         <p class="privacy-title">Private by design</p>
         <p>Files are analyzed in your browser. Nothing is uploaded, logged or stored.</p>
@@ -36,7 +43,7 @@
 
     <main class="content">
       <header class="page-header">
-        <p class="eyebrow">Defensive · WireGuard · strongSwan</p>
+        <p class="eyebrow">Defensive · WireGuard · strongSwan · FortiGate · pfSense/OPNsense</p>
         <h1>Analyze a VPN configuration</h1>
         <p class="lead">Choose a referential and optional criteria, then inspect findings with redacted evidence and actionable remediation.</p>
       </header>
@@ -44,12 +51,14 @@
       <section id="scan" class="card" aria-labelledby="scan-heading">
         <div class="card-head">
           <h2 id="scan-heading">Configuration</h2>
-          <p class="sub">WireGuard <code>.conf</code> or strongSwan <code>swanctl.conf</code>. Maximum 64 KiB.</p>
+          <p class="sub">WireGuard <code>.conf</code>, strongSwan <code>swanctl.conf</code>, FortiGate IPsec CLI or pfSense/OPNsense <code>config.xml</code>. Maximum 64 KiB.</p>
         </div>
 
         <fieldset class="referential-fieldset">
           <legend class="field-label">Referential</legend>
           <div id="referential-list" class="referential-grid" role="radiogroup" aria-label="Referential"></div>
+          <p id="referential-source" class="source-line"></p>
+          <p id="referential-warning" class="alert error" role="status" hidden></p>
         </fieldset>
 
         <div id="baseline-panel" class="referential-detail" data-referential="default">
@@ -69,6 +78,10 @@
               <div><dt>Published</dt><dd id="baseline-published"></dd></div>
             </dl>
             <div id="baseline-rules" class="rule-chips" aria-label="Rules in the selected referential"></div>
+            <div class="detail-links">
+              <div id="baseline-sources" class="source-links" aria-label="Official sources for the selected referential"></div>
+              <button id="baseline-library-btn" type="button" class="btn small subtle">All referentials &amp; docs</button>
+            </div>
             <p class="detail-note">A referential is a versioned project interpretation of public guidance. A passing scan is not a security or compliance guarantee.</p>
           </div>
         </div>
@@ -96,13 +109,14 @@
         <div class="row file-row">
           <div class="grow">
             <label for="file-input" class="field-label">Configuration file</label>
-            <input id="file-input" type="file" accept=".conf,.wg,text/plain">
+            <input id="file-input" type="file" accept=".conf,.wg,.xml,.txt,text/plain,application/xml">
           </div>
           <p class="hint">Read locally by your browser.</p>
         </div>
 
         <label for="content-input" class="field-label">Or paste the configuration</label>
         <textarea id="content-input" class="code-area" rows="10" spellcheck="false" placeholder="[Interface]&#10;PrivateKey = ...&#10;..."></textarea>
+        <p class="hint">WireGuard, strongSwan swanctl, FortiGate IPsec CLI and pfSense/OPNsense config.xml are recognized. Reorder is available for WireGuard and strongSwan text configurations.</p>
 
         <div class="actions">
           <button id="scan-btn" type="button" class="btn primary">Analyze</button>
@@ -164,6 +178,25 @@
       </footer>
     </main>
   </div>
+
+  <dialog id="library-dialog" class="library-dialog" aria-labelledby="library-title">
+    <div class="library-head">
+      <div>
+        <p class="eyebrow">Sources</p>
+        <h2 id="library-title">Referentials &amp; documentation</h2>
+        <p id="library-origin" class="sub"></p>
+      </div>
+      <button id="close-library-btn" type="button" class="icon-btn" aria-label="Close referentials dialog">×</button>
+    </div>
+    <p id="library-warning" class="alert error" role="status" hidden></p>
+    <p class="library-intro">Each referential lists the official documents used for its project interpretation. Version, publisher and retrieval date are recorded so a result can be reproduced.</p>
+    <div id="library-list" class="library-list"></div>
+    <div class="library-footer">
+      <a class="btn" href="/docs/BASELINES.md" target="_blank" rel="noopener noreferrer">Baseline guide</a>
+      <a class="btn" href="/docs/RULES.md" target="_blank" rel="noopener noreferrer">Rule reference</a>
+      <button id="close-library-btn-2" type="button" class="btn subtle">Close</button>
+    </div>
+  </dialog>
   <script type="module" src="/app.js"></script>
 </body>
 </html>

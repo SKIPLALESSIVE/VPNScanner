@@ -18,7 +18,7 @@ When making a trade-off, use this order:
 
 ## Scope
 
-Initially focus on static analysis of explicitly supported VPN formats. Add a VPN implementation only when its parser, semantic model, fixtures, and security rules can be maintained properly. Likely targets include WireGuard, OpenVPN, strongSwan/IPsec, and common vendor exports, but support must not be implied until implemented and tested.
+Initially focus on static analysis of explicitly supported VPN formats. Add a VPN implementation only when its parser, semantic model, fixtures, and security rules can be maintained properly. Supported today: WireGuard/wg-quick, strongSwan `swanctl.conf`, Fortinet FortiGate IPsec CLI (`vpn ipsec phase1-interface` / `phase2-interface`), and pfSense/OPNsense `config.xml` (`<ipsec>`). OpenVPN, Stormshield, F5 and other vendors are likely future targets, but support must not be implied until implemented and tested.
 
 The scanner may inspect:
 
@@ -38,7 +38,9 @@ Implemented supporting features:
 - independent criteria options: PQC (post-quantum readiness, default enabled)
   and DR (Diffusion Restreinte hardening, default disabled);
 - a fail-closed line-order normalizer that only moves whole lines or blocks;
-- a secure configuration template generator that emits placeholders only.
+- a secure configuration template generator that emits placeholders only;
+- optional remote referential manifests fetched over HTTPS at run time
+  (metadata and rule identifiers only, strict validation, embedded fallback).
 
 Do not add credential attacks, VPN bypasses, exploitation features, stealth mechanisms, or scanning of third-party infrastructure. Active network checks require a separate, explicit design and must be restricted to systems the user is authorized to test.
 
@@ -73,8 +75,18 @@ Feature-specific privacy rules:
   placeholders. Do not present a template as ready to use or as secure by
   itself.
 - The web interface provides baseline selection, reordering and template
-  generation entirely client-side. The reordered text stays in the browser tab
+  generation   entirely client-side. The reordered text stays in the browser tab
   and is not uploaded, saved or sent anywhere.
+- Remote referentials: the scanner may fetch one JSON manifest from an
+  operator-configured URL (`--referentials-url`, `VPNSCAN_REFERENTIALS_URL`,
+  or `REFERENTIALS_URL` for the web server). The request is a GET with
+  `Accept: application/json`, no body, no credentials, no cookies and no
+  analyzed configuration content. The manifest contains metadata and known
+  rule identifiers only; it can never contain code, expressions or data. Do
+  not persist the manifest on disk or in browser storage. Do not send the
+  manifest URL to third parties, analytics or logs. The browser talks only to
+  the same-origin `/api/referentials` endpoint; it never fetches a remote URL
+  directly.
 
 ## Architecture rules
 
@@ -93,6 +105,20 @@ Feature-specific privacy rules:
   list. Unknown names fall back to the default and record the fallback. A
   referential with no rule for the detected format yields `unsupported`, not a
   pass (for example `cnsa2` on a WireGuard file, even with options enabled).
+- Remote referential manifests (`src/core/referentials.js`) use
+  `schemaVersion: 1`, a `ruleSet` block and a bounded `referentials` array.
+  Every entry must have a valid id (matching `[a-z0-9][a-z0-9-]{0,31}`), bounded
+  strings, valid ISO dates, a non-empty list of rule IDs that already exist in
+  `src/core/rules.js`, and optional https-only source links. The built-in
+  `default` id cannot be replaced remotely. Remote entries overlay the
+  embedded registry; `default` always stays embedded. URI schemes other than
+  `https` are rejected (loopback `http` is accepted only for local tests and
+  development), credentials in URLs are rejected, redirects are re-checked,
+  and fetches have a timeout (default 3 s) and size limit (default 256 KiB).
+  Any failure or validation error falls back to the embedded registry and is
+  reported as a visible warning; the report records the referential source
+  (`embedded` or remote URL). The CLI must support `--offline` to disable
+  remote fetching.
 - PQC and DR are criteria options, not referentials. They are recorded in
   `report.options` and add `PQ-001`/`PQ-002` (PQC) and `DR-001`/`DR-002` (DR)
   to the active rule set. The PQC option also controls whether `CNSA-001`
@@ -110,6 +136,9 @@ Feature-specific privacy rules:
 - The generator must build templates from the same baseline registry
   (proposal keywords depend on the selected baseline) and reject unknown
   templates, unknown baselines and baselines that do not apply to a template.
+  Template compatibility is derived from the referential's base rules for the
+  template format (for example a referential without `WG-001` cannot generate
+  a WireGuard template).
 - Do not implement custom cryptographic primitives or key generation in the
   scanner.
 
@@ -128,14 +157,22 @@ Each rule must define:
 Use the statuses `pass`, `fail`, `warning`, `not_applicable`, `unsupported`, and `inconclusive`. Absence of a `fail` is not automatically a `pass`. Severity must reflect technical impact and exposure, not marketing urgency.
 
 Current rule groups: WireGuard (`WG-001` to `WG-007`), strongSwan (`SW-001`
-to `SW-007`), post-quantum readiness (`PQ-001` for WireGuard preshared key,
-`PQ-002` for strongSwan ML-KEM proposal keyword; added by the PQC option),
-referential alignment (`ANSSI-001`, `NIST-001`, `BSI-001`, `CNSA-001`;
-strongSwan only) and restricted-diffusion hardening (`DR-001` WireGuard,
-`DR-002` strongSwan; added by the DR option). PQC, alignment and DR rules
-check observable keywords only: they must state what was not verified
-(version, crypto backend, certificate/signature algorithms, external
-post-quantum mechanisms, negotiated key exchange, key custody, runtime state).
+to `SW-007`), FortiGate IPsec (`FG-001` to `FG-005` security findings plus
+`FG-006` unsupported-setting reporting), pfSense/OPNsense IPsec (`PF-001` to
+`PF-005` security findings plus `PF-006` unsupported-element reporting),
+post-quantum readiness (`PQ-001` for WireGuard preshared key, `PQ-002` for
+strongSwan ML-KEM proposal keyword; added by the PQC option), referential
+alignment (`ANSSI-001`, `NIST-001`, `BSI-001`, `CNSA-001`; strongSwan only)
+and restricted-diffusion hardening (`DR-001` WireGuard, `DR-002` strongSwan;
+added by the DR option). PQC, alignment and DR rules check observable keywords
+only and currently apply to WireGuard/strongSwan only: they must state what
+was not verified (version, crypto backend, certificate/signature algorithms,
+external post-quantum mechanisms, negotiated key exchange, key custody,
+runtime state). For FortiGate, only `vpn ipsec phase1/phase2` edit blocks are
+inspected and the PSK value is never stored. For pfSense/OPNsense, only the
+`<ipsec>` phase1/phase2 tree is inspected; XML is parsed with a minimal
+well-formed parser that rejects DOCTYPE/ENTITY declarations and never expands
+entities, and the `<pre-shared-key>` value is never stored.
 
 Autofixes are opt-in. Show a diff before applying one, preserve comments and formatting where possible, create a backup, and never modify private keys or credentials. If a safe mechanical fix cannot be guaranteed, provide guidance only.
 
@@ -197,6 +234,16 @@ Do not weaken a security check merely to make a test pass. If expected behavior 
 - Test the generator for placeholder-only output, baseline-dependent proposal
   keywords, template/baseline validation, and scanning the template after
   placeholders are replaced with fixture values.
+- Test vendor parsers (FortiGate, pfSense/OPNsense) with positive, negative,
+  malformed, duplicate, unsupported-setting, oversized and secret-redaction
+  cases. Never leak fixture PSKs or keys in reports, text output or
+  diagnostics.
+- Test remote referentials with a local HTTP fixture server: strict manifest
+  validation (schema, ids, unknown rules, non-https sources, duplicates,
+  default-id rejection), valid fetch, HTTP/JSON/timeout/size failures, redirect
+  handling, embedded fallback without persisting anything, CLI
+  `--referentials-url`/env/`--offline`, report source metadata, generator
+  compatibility, and the same-origin server endpoint `/api/referentials`.
 
 ## Dependencies and supply chain
 
@@ -213,7 +260,8 @@ Use precise language. Distinguish an observed configuration fact from an inferre
 Every user-facing report must include:
 
 - what inputs and VPN implementation were recognized;
-- what profile and rule-set version were applied;
+- what profile, rule-set version and referential source (embedded or remote)
+  were applied;
 - findings with redacted evidence and actionable remediation;
 - skipped, unsupported, and inconclusive checks;
 - a limitation notice explaining that static analysis is not a security or compliance guarantee.

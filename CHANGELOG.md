@@ -1,5 +1,41 @@
 # Changelog
 
+## 0.5.0 — 2026-12-25
+
+- Added FortiGate IPsec CLI parser (`parser-fortigate.js`) for `config vpn ipsec
+  phase1-interface` / `phase2-interface` blocks, with fail-closed handling of
+  duplicate keys, malformed lines and unclosed blocks, and rules FG-001
+  (IKEv1), FG-002 (weak algorithm/DH group), FG-003 (PFS disabled), FG-004
+  (inline PSK / loose file mode), FG-005 (ambiguous input), FG-006
+  (unsupported setting). PSK values are never stored or printed.
+- Added pfSense/OPNsense `config.xml` parser (`parser-pfsense.js`) with a
+  minimal fail-closed XML tree parser (no DOCTYPE, no entity expansion), and
+  rules PF-001 (weak algorithm/DH group), PF-002 (IKEv1 or auto), PF-003 (PFS
+  disabled/missing), PF-004 (inline PSK / loose file mode), PF-005 (malformed
+  or duplicate XML), PF-006 (unsupported element). `<pre-shared-key>` values
+  are never stored or printed.
+- Added remote referential manifests (`src/core/referentials.js`): strict
+  schema/id/rule-id/date/https validation, GET only with no body, credentials
+  or configuration content, timeout and size limits, loopback-only http for
+  tests, embedded fallback without persisting anything, and `profile.source`
+  in reports. New CLI flags `--referentials-url <url>` / `--offline` and env
+  `VPNSCAN_REFERENTIALS_URL`; web server uses `REFERENTIALS_URL` and the
+  same-origin `/api/referentials` endpoint (CSP unchanged: `connect-src
+  'self'`).
+- Web interface: referential sources are shown as chips in the detail panel;
+  a new `Referentials & sources` button opens a dialog listing each
+  referential, its metadata, official links and local docs links. The page
+  refreshes the registry from `/api/referentials` at load time. UI now lists
+  the new formats and displays the referential source in the report.
+- Referentials `default`, `anssi`, `nist` and `bsi` now include the FortiGate
+  and pfSense/OPNsense base rules (`cnsa2` remains strongSwan only). Rule set
+  `vpn-core` 2026.12.5, scanner 0.5.0. Docs, examples link wording and
+  `AGENTS.md` updated. Removed unused `classifyProposal` helper and fixed a
+  phase2 PFS comparison bug found during review.
+- Tests: added `test/vendors.test.js` and `test/referentials.test.js`
+  (manifest validation, local HTTP fetch, failures, CLI flags, server API,
+  redaction); 95 tests pass.
+
 ## 0.4.0 — 2026-12-25
 
 - Referentials now name their source: `default` (project, default),

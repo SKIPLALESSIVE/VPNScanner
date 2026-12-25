@@ -1,0 +1,27 @@
+<?xml version="1.0"?>
+<!-- Synthetic risky pfSense/OPNsense config.xml. Placeholder secret only. -->
+<opnsense>
+  <version>24.7</version>
+  <ipsec>
+    <phase1>
+      <ikeid>2</ikeid>
+      <iketype>ikev1</iketype>
+      <interface>wan</interface>
+      <authentication_method>pre_shared_key</authentication_method>
+      <pre-shared-key>SYNTHETIC-XML-PSK-PLACEHOLDER-0001</pre-shared-key>
+      <encryption-algorithm>
+        <name>des</name>
+      </encryption-algorithm>
+      <hash-algorithm>md5</hash-algorithm>
+      <dhgroup>2</dhgroup>
+    </phase1>
+    <phase2>
+      <ikeid>2</ikeid>
+      <pfsgroup>0</pfsgroup>
+      <encryption-algorithm-option>
+        <name>3des</name>
+      </encryption-algorithm-option>
+      <hash-algorithm-option>hmac_sha1</hash-algorithm-option>
+    </phase2>
+  </ipsec>
+</opnsense>

@@ -110,8 +110,10 @@ test("every evaluated rule has a definition with sources and remediation", () =>
     "SW-001", "SW-002", "SW-003", "SW-004", "SW-005", "SW-006", "SW-007",
     "PQ-001", "PQ-002", "CNSA-001", "ANSSI-001", "NIST-001", "BSI-001",
     "DR-001", "DR-002",
+    "FG-001", "FG-002", "FG-003", "FG-004", "FG-005", "FG-006",
+    "PF-001", "PF-002", "PF-003", "PF-004", "PF-005", "PF-006",
   ]);
-  assert.ok(RULES.every((r) => ["wireguard", "strongswan"].includes(r.appliesTo)));
+  assert.ok(RULES.every((r) => ["wireguard", "strongswan", "fortigate", "pfsense"].includes(r.appliesTo)));
   for (const r of RULES) {
     assert.ok(r.title && r.severity && r.condition && r.limitations);
     assert.ok(r.impact && r.remediation);

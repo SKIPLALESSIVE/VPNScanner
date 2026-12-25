@@ -1,4 +1,4 @@
-# Rules — `vpn-core` 2026.12.4
+# Rules — `vpn-core` 2026.12.5
 
 Statuses: `pass`, `fail`, `warning`, `not_applicable`, `unsupported`, `inconclusive`.
 Absence of `fail` is not a `pass`. An ambiguous or malformed security-relevant
@@ -6,8 +6,8 @@ input yields `inconclusive`, not a guessed value. Rules are filtered by the
 detected format.
 
 All evidence is redacted: secret directive values (`PrivateKey`, `PresharedKey`,
-`secret`, passwords, tokens, PINs) are replaced by `[REDACTED]` before leaving
-the parser.
+`secret`, passwords, tokens, PINs, FortiGate `set psksecret`, XML
+`<pre-shared-key>`) are replaced by `[REDACTED]` before leaving the parser.
 
 ## WireGuard (`appliesTo: wireguard`)
 
@@ -59,6 +59,57 @@ but not evaluated. Includes and section references are never resolved.
 because strongSwan default ESP proposals include `none` (PFS optional). When
 `esp_proposals` is absent, strongSwan default proposals apply and SW-002 is
 `not_applicable`.
+
+## FortiGate IPsec CLI (`appliesTo: fortigate`)
+
+Recognized input: FortiGate configuration text with a `config vpn ipsec
+phase1-interface` (or `phase1`) or `config vpn ipsec phase2-interface` (or
+`phase2`) block. `edit`/`next` and `set`/`unset` are parsed; other config
+blocks are skipped. The PSK value is never stored.
+
+| ID | Severity | Status on match | Check |
+|----|----------|-----------------|-------|
+| FG-001 | high | fail | A phase1 entry sets `ike-version 1`. |
+| FG-002 | high | fail | A phase1/phase2 `proposal` contains `des`, `3des`, `md5`, `sha1`, `null`, `blowfish*`, `cast128` or `rc4`, or `dhgrp` is 1, 2 or 5. |
+| FG-003 | medium | warning | A phase2 entry sets `pfs disable`. |
+| FG-004 | medium | warning | A phase1 entry sets `psksecret`; file mode metadata (CLI only) is also reported when it allows group or other access. |
+| FG-005 | high | inconclusive | Duplicate singleton key, invalid `ike-version`, malformed line, unclosed edit/config block or stray `next`/`end`. |
+| FG-006 | low | unsupported | A `set` key inside a phase1/phase2 entry is not in the supported set. Not evaluated. |
+
+Parser diagnostics: `EMPTY_INPUT`, `TOO_LARGE`, `TOO_MANY_LINES`,
+`ENCODING_INVALID`, `TOO_DEEP`, `TOO_MANY_ENTRIES`, `UNCLOSED_EDIT`,
+`UNCLOSED_CONFIG`, `STRAY_NEXT`, `STRAY_END`, `STATEMENT_OUTSIDE_EDIT`,
+`MALFORMED_LINE`, `EMPTY_VALUE`, `INVALID_VALUE`, `DUPLICATE_KEY`,
+`NO_IPSEC_SECTION`.
+
+Limits: 64 KiB, 2000 lines, nesting depth 8, 64 phase1 entries, 64 phase2
+entries. No PQC or DR rule is defined for this format in this version.
+
+## pfSense / OPNsense `config.xml` (`appliesTo: pfsense`)
+
+Recognized input: XML with root `<pfsense>` or `<opnsense>` and an `<ipsec>`
+section. Only `<phase1>` and `<phase2>` entries are evaluated. XML is parsed
+with a minimal well-formed parser: DOCTYPE/ENTITY declarations are rejected,
+entities are never expanded, and malformed or unclosed tags fail closed. The
+`<pre-shared-key>` value is never stored.
+
+| ID | Severity | Status on match | Check |
+|----|----------|-----------------|-------|
+| PF-001 | high | fail | Phase1/phase2 uses `des`, `3des`, `blowfish`, `cast128`, `null` or `rc4` encryption, `md5`/`sha1`/`hmac_md5`/`hmac_sha1` integrity, or DH/PFS group 1, 2 or 5. |
+| PF-002 | medium | warning | A phase1 entry sets `iketype` to `ikev1` or `auto`. |
+| PF-003 | medium | warning | A phase2 entry sets `pfsgroup` to `0` or has no `pfsgroup` element. |
+| PF-004 | medium | warning | A phase1 entry uses pre-shared key authentication or has a `<pre-shared-key>` element; file mode metadata (CLI only) is also reported when it allows group or other access. |
+| PF-005 | high | inconclusive | Malformed XML, DOCTYPE/ENTITY, duplicate section/ikeid/singleton element, or unknown/missing IPsec section. |
+| PF-006 | low | unsupported | An element inside `<ipsec>` phase1/phase2 is not in the supported set. Not evaluated. |
+
+Parser diagnostics: `EMPTY_INPUT`, `TOO_LARGE`, `TOO_MANY_LINES`,
+`ENCODING_INVALID`, `TOO_DEEP`, `TOO_MANY_NODES`, `MALFORMED_XML`,
+`UNSUPPORTED_XML_DECLARATION`, `UNSUPPORTED_ROOT`, `NO_IPSEC_SECTION`,
+`TOO_MANY_ENTRIES`, `DUPLICATE_SECTION`, `DUPLICATE_KEY`, `DUPLICATE_NAME`,
+`UNKNOWN_KEY`.
+
+Limits: 64 KiB, 2000 lines, XML depth 32, 10000 nodes, 64 phase1 entries, 64
+phase2 entries. No PQC or DR rule is defined for this format in this version.
 
 ## Post-quantum and CNSA 2.0 (`PQ-*`, `CNSA-*`)
 
@@ -126,6 +177,22 @@ strongSwan (`fixtures/strongswan/`):
 | `unterminated.conf` | Parser error, fail closed. |
 | `pqc-hybrid.conf` | PQ-002 true negative (hybrid `ke1_mlkem768`); CNSA-001 true positive under `cnsa2` (needs `mlkem1024`). |
 | `cnsa2-aligned.conf` | True negative for CNSA-001 and PQ-002 under `cnsa2`. |
+
+FortiGate (`fixtures/fortigate/`):
+
+| File | Purpose |
+|------|---------|
+| `good.conf` | True negative for FG-001..003, 005, 006; FG-004 not applicable. |
+| `risky.conf` | True positive for FG-001..004 (IKEv1, weak proposal/DH, PFS disabled, inline PSK); redaction check. |
+| `malformed.conf` | FG-005 true positive (duplicate key, unclosed edit/config). |
+
+pfSense/OPNsense (`fixtures/pfsense/`):
+
+| File | Purpose |
+|------|---------|
+| `good.xml` | True negative for PF-001..003, 005, 006; PF-004 not applicable. |
+| `risky.xml` | True positive for PF-001..004 (weak algorithms, IKEv1, PFS disabled, inline PSK); redaction check. |
+| `malformed.xml` | PF-005 true positive (unclosed XML). |
 
 All fixtures use synthetic placeholder keys and secrets. Never add real keys,
 secrets or customer configurations.

@@ -1,7 +1,10 @@
 import { parseWireGuard } from "./parser-wireguard.js";
 import { parseStrongSwan, WEAK_ALGORITHMS, DH_GROUPS } from "./parser-strongswan.js";
+import { parseFortiGate } from "./parser-fortigate.js";
+import { parsePfSense } from "./parser-pfsense.js";
 import { RULES, RULES_BY_ID } from "./rules.js";
 import { redactDirectiveLine } from "./redact.js";
+import { buildRegistry } from "./referentials.js";
 import {
   REFERENTIALS, DEFAULT_REFERENTIAL, DEFAULT_OPTIONS, LIMITATION_NOTICE, RULE_SET,
   SCANNER_VERSION, FORMATS,
@@ -10,6 +13,8 @@ import {
 const PARSERS = {
   wireguard: parseWireGuard,
   strongswan: parseStrongSwan,
+  fortigate: parseFortiGate,
+  pfsense: parsePfSense,
 };
 
 function lineAt(content, lineNo) {
@@ -27,6 +32,12 @@ export function detectFormat(content, filename = "") {
   if (/^\s*(connections|secrets|pools)\s*(:[^{}]*)?\{/m.test(text) ||
       /^\s*[A-Za-z0-9_-]+-defaults\s*(:[^{}]*)?\{/m.test(text)) {
     return "strongswan";
+  }
+  if (/^\s*config\s+vpn\s+ipsec\s+phase[12](?:-interface)?\b/m.test(text)) {
+    return "fortigate";
+  }
+  if (/^\s*<(pfsense|opnsense)\b/m.test(text)) {
+    return "pfsense";
   }
   return null;
 }
@@ -201,12 +212,6 @@ function evaluateWireGuardRule(rule, model, content, meta, options = {}) {
     default:
       return makeFinding(rule, "not_applicable", [], "No evaluator is defined for this rule.");
   }
-}
-
-// Returns "weak", "ok" or "default" for one parsed proposal token list.
-function classifyProposal(tokens) {
-  if (tokens.includes("default")) return "default";
-  return tokens.some((t) => WEAK_ALGORITHMS.has(t)) ? "weak" : "ok";
 }
 
 function proposalHasPfs(tokens) {
@@ -616,15 +621,204 @@ function evaluateStrongSwanRule(rule, model, content, meta, options = {}) {
   }
 }
 
+const FG_WEAK_TOKENS = new Set([
+  "des", "3des", "md5", "sha1", "sha1_160", "null", "blowfish", "blowfish128",
+  "blowfish192", "blowfish256", "cast128", "rc4",
+]);
+const FG_WEAK_DH = new Set(["1", "2", "5"]);
+const PF_WEAK_ENC = new Set(["des", "3des", "blowfish", "cast128", "null", "rc4"]);
+const PF_WEAK_HASH = new Set(["md5", "sha1", "hmac_md5", "hmac_sha1"]);
+const PF_WEAK_DH = new Set(["1", "2", "5"]);
+
+function tokenList(value) {
+  return String(value).toLowerCase().split(/[-\s,]+/).filter(Boolean);
+}
+
+function evaluateFortiGateRule(rule, model, content, meta) {
+  const ev = (line, text) => ({ file: meta.filename ?? null, line: line > 0 ? line : 0, text });
+  const diagEv = (d) => ev(d.line, `[${d.code}] ${d.message}`);
+  switch (rule.id) {
+    case "FG-001": {
+      if (model.phase1.length === 0) return makeFinding(rule, "not_applicable", [], "No IPsec phase1 entry was found.");
+      const hits = model.phase1.filter((p) => p.ikeVersion && p.ikeVersion.value === "1");
+      if (hits.length > 0) {
+        return makeFinding(rule, "fail", hits.map((p) => ev(p.ikeVersion.line, `phase1 ${p.name}: ike-version = 1 (IKEv1)`)),
+          `${hits.length} phase1 entry(ies) use IKEv1.`);
+      }
+      return makeFinding(rule, "pass", [], "No phase1 entry sets ike-version 1.");
+    }
+    case "FG-002": {
+      const hits = [];
+      let checked = 0;
+      for (const p of model.phase1) {
+        if (p.proposal) {
+          checked++;
+          const weak = tokenList(p.proposal.value).filter((t) => FG_WEAK_TOKENS.has(t));
+          if (weak.length > 0) hits.push(ev(p.proposal.line, `${lineAt(content, p.proposal.line)} (weak: ${weak.join(", ")})`));
+        }
+        if (p.dhgrp) {
+          checked++;
+          const weak = tokenList(p.dhgrp.value).filter((t) => FG_WEAK_DH.has(t));
+          if (weak.length > 0) hits.push(ev(p.dhgrp.line, `${lineAt(content, p.dhgrp.line)} (weak DH group)`));
+        }
+      }
+      for (const p of model.phase2) {
+        if (p.proposal) {
+          checked++;
+          const weak = tokenList(p.proposal.value).filter((t) => FG_WEAK_TOKENS.has(t));
+          if (weak.length > 0) hits.push(ev(p.proposal.line, `${lineAt(content, p.proposal.line)} (weak: ${weak.join(", ")})`));
+        }
+        if (p.dhgrp) {
+          checked++;
+          const weak = tokenList(p.dhgrp.value).filter((t) => FG_WEAK_DH.has(t));
+          if (weak.length > 0) hits.push(ev(p.dhgrp.line, `${lineAt(content, p.dhgrp.line)} (weak DH group)`));
+        }
+      }
+      if (checked === 0) return makeFinding(rule, "not_applicable", [], "No explicit proposal or dhgrp directive was found in IPsec entries.");
+      if (hits.length > 0) return makeFinding(rule, "fail", hits, `${hits.length} explicit proposal or DH group setting(s) contain weak keywords.`);
+      return makeFinding(rule, "pass", [], `${checked} explicit proposal or DH group setting(s) contain no weak keyword.`);
+    }
+    case "FG-003": {
+      if (model.phase2.length === 0) return makeFinding(rule, "not_applicable", [], "No IPsec phase2 entry was found.");
+      const hits = model.phase2.filter((p) => p.pfs && p.pfs.value === "disable");
+      if (hits.length > 0) {
+        return makeFinding(rule, "warning", hits.map((p) => ev(p.pfs.line, `phase2 ${p.name}: pfs = disable`)),
+          `${hits.length} phase2 entry(ies) disable PFS.`);
+      }
+      return makeFinding(rule, "pass", [], "No phase2 entry sets pfs disable.");
+    }
+    case "FG-004": {
+      const pskEntries = model.phase1.filter((p) => p.psksecret);
+      if (pskEntries.length === 0) {
+        return makeFinding(rule, "not_applicable", [], "No psksecret directive was found in phase1 entries.");
+      }
+      const mode = meta.fileMode == null ? null : (meta.fileMode & 0o777);
+      const loose = mode != null && (mode & 0o077) !== 0;
+      const evidence = [];
+      if (loose) evidence.push(ev(0, `File mode ${mode.toString(8).padStart(3, "0")} allows group or other access`));
+      for (const p of pskEntries) {
+        evidence.push(ev(p.psksecret.line, "set psksecret = [REDACTED] (inline value)"));
+      }
+      const parts = [`${pskEntries.length} inline pre-shared key value(s)`];
+      if (loose) parts.push(`file mode ${mode.toString(8).padStart(3, "0")}`);
+      return makeFinding(rule, "warning", evidence, `Secret material exposure: ${parts.join(" and ")}.`);
+    }
+    case "FG-005": {
+      const bad = model.diagnostics.filter((d) => d.status === "inconclusive" || d.status === "error");
+      if (bad.length > 0) {
+        return makeFinding(rule, "inconclusive", bad.map(diagEv),
+          `${bad.length} conflicting or malformed item(s) prevent a definitive result.`);
+      }
+      return makeFinding(rule, "pass", [], "No conflicting or malformed item was found.");
+    }
+    case "FG-006": {
+      if (model.unsupported.length === 0) return makeFinding(rule, "pass", [], "All settings in IPsec entries are in the supported set.");
+      return makeFinding(rule, "unsupported",
+        model.unsupported.map((u) => ev(u.line, `[${u.section}] ${u.key} = [not evaluated]`)),
+        `${model.unsupported.length} setting(s) are not supported and were not evaluated.`);
+    }
+    default:
+      return makeFinding(rule, "not_applicable", [], "No evaluator is defined for this rule.");
+  }
+}
+
+function evaluatePfSenseRule(rule, model, content, meta) {
+  const ev = (line, text) => ({ file: meta.filename ?? null, line: line > 0 ? line : 0, text });
+  const diagEv = (d) => ev(d.line, `[${d.code}] ${d.message}`);
+  switch (rule.id) {
+    case "PF-001": {
+      const hits = [];
+      let checked = 0;
+      const checkItem = (item, isP1) => {
+        for (const alg of item.encAlgs) {
+          checked++;
+          const base = alg.value.split("-")[0];
+          if (PF_WEAK_ENC.has(base)) hits.push(ev(alg.line, `encryption algorithm ${alg.value} is weak`));
+        }
+        for (const h of item.hashAlgs) {
+          checked++;
+          if (PF_WEAK_HASH.has(h.value)) hits.push(ev(h.line, `hash algorithm ${h.value} is weak`));
+        }
+        if (isP1) {
+          for (const dh of item.dhgroups) {
+            checked++;
+            if (PF_WEAK_DH.has(dh.value)) hits.push(ev(dh.line, `DH group ${dh.value} is weak`));
+          }
+        } else if (item.pfsgroup) {
+          checked++;
+          if (PF_WEAK_DH.has(item.pfsgroup.value)) hits.push(ev(item.line, `phase2 ${item.name}: PFS group ${item.pfsgroup.value} is weak`));
+        }
+      };
+      for (const p of model.phase1) checkItem(p, true);
+      for (const p of model.phase2) checkItem(p, false);
+      if (checked === 0) return makeFinding(rule, "not_applicable", [], "No explicit algorithm or DH group element was found in IPsec entries.");
+      if (hits.length > 0) return makeFinding(rule, "fail", hits, `${hits.length} explicit algorithm or group setting(s) are weak.`);
+      return makeFinding(rule, "pass", [], `${checked} explicit algorithm or group setting(s) contain no weak keyword.`);
+    }
+    case "PF-002": {
+      if (model.phase1.length === 0) return makeFinding(rule, "not_applicable", [], "No IPsec phase1 entry was found.");
+      const hits = model.phase1.filter((p) => p.ikeType && ["ikev1", "auto"].includes(p.ikeType.value));
+      if (hits.length > 0) {
+        return makeFinding(rule, "warning", hits.map((p) => ev(p.ikeType.line, `phase1 ${p.name}: iketype = ${p.ikeType.value}`)),
+          `${hits.length} phase1 entry(ies) allow IKEv1.`);
+      }
+      return makeFinding(rule, "pass", [], "No phase1 entry sets iketype ikev1 or auto.");
+    }
+    case "PF-003": {
+      if (model.phase2.length === 0) return makeFinding(rule, "not_applicable", [], "No IPsec phase2 entry was found.");
+      const hits = model.phase2.filter((p) => !p.pfsgroup || p.pfsgroup.value === "0" || p.pfsgroup.value === "");
+      if (hits.length > 0) {
+        return makeFinding(rule, "warning", hits.map((p) => ev(p.line, `phase2 ${p.name}: PFS disabled or pfsgroup missing`)),
+          `${hits.length} phase2 entry(ies) disable PFS or omit pfsgroup.`);
+      }
+      return makeFinding(rule, "pass", [], "All phase2 entries set a PFS group.");
+    }
+    case "PF-004": {
+      const pskEntries = model.phase1.filter((p) => p.psk || (p.authMethod && /psk|pre_shared_key|pre-shared-key/.test(p.authMethod.value)));
+      if (pskEntries.length === 0) {
+        return makeFinding(rule, "not_applicable", [], "No pre-shared key authentication or pre-shared-key element was found.");
+      }
+      const mode = meta.fileMode == null ? null : (meta.fileMode & 0o777);
+      const loose = mode != null && (mode & 0o077) !== 0;
+      const evidence = [];
+      if (loose) evidence.push(ev(0, `File mode ${mode.toString(8).padStart(3, "0")} allows group or other access`));
+      for (const p of pskEntries) {
+        evidence.push(ev(p.psk ? p.psk.line : p.line, `phase1 ${p.name}: pre-shared-key = [REDACTED] (inline value)`));
+      }
+      const parts = [`${pskEntries.length} pre-shared key phase1 entry(ies)`];
+      if (loose) parts.push(`file mode ${mode.toString(8).padStart(3, "0")}`);
+      return makeFinding(rule, "warning", evidence, `Secret material exposure: ${parts.join(" and ")}.`);
+    }
+    case "PF-005": {
+      const bad = model.diagnostics.filter((d) => d.status === "inconclusive" || d.status === "error");
+      if (bad.length > 0) {
+        return makeFinding(rule, "inconclusive", bad.map(diagEv),
+          `${bad.length} conflicting or malformed item(s) prevent a definitive result.`);
+      }
+      return makeFinding(rule, "pass", [], "No conflicting or malformed item was found.");
+    }
+    case "PF-006": {
+      if (model.unsupported.length === 0) return makeFinding(rule, "pass", [], "All elements in IPsec entries are in the supported set.");
+      return makeFinding(rule, "unsupported",
+        model.unsupported.map((u) => ev(u.line, `[${u.context}] <${u.key}> = [not evaluated]`)),
+        `${model.unsupported.length} element(s) are not supported and were not evaluated.`);
+    }
+    default:
+      return makeFinding(rule, "not_applicable", [], "No evaluator is defined for this rule.");
+  }
+}
+
 const EVALUATORS = {
   wireguard: evaluateWireGuardRule,
   strongswan: evaluateStrongSwanRule,
+  fortigate: evaluateFortiGateRule,
+  pfsense: evaluatePfSenseRule,
 };
 
-function normalizeReferential(referentialId) {
-  return Object.prototype.hasOwnProperty.call(REFERENTIALS, referentialId)
-    ? REFERENTIALS[referentialId]
-    : REFERENTIALS[DEFAULT_REFERENTIAL];
+function normalizeReferential(referentialId, registry = REFERENTIALS) {
+  return Object.prototype.hasOwnProperty.call(registry, referentialId)
+    ? registry[referentialId]
+    : registry[DEFAULT_REFERENTIAL];
 }
 
 export function analyze(input, options = {}) {
@@ -633,8 +827,12 @@ export function analyze(input, options = {}) {
     filename: typeof input === "object" && input?.filename ? String(input.filename).split(/[\\/]/).pop() : null,
     fileMode: typeof input === "object" && Number.isInteger(input?.fileMode) ? input.fileMode : null,
   };
+  const registry = buildRegistry(options.referentials);
   const requestedReferential = options.referential ?? options.baseline ?? options.profile ?? DEFAULT_REFERENTIAL;
-  const referential = normalizeReferential(requestedReferential);
+  const referential = normalizeReferential(requestedReferential, registry);
+  const sourceType = options.referentialSource?.type === "remote" ? "remote" : "embedded";
+  const sourceUrl = typeof options.referentialSource?.url === "string"
+    ? options.referentialSource.url.slice(0, 500) : null;
   const pqc = options.pqc === undefined ? DEFAULT_OPTIONS.pqc : Boolean(options.pqc);
   const dr = options.dr === undefined ? DEFAULT_OPTIONS.dr : Boolean(options.dr);
   const formatId = detectFormat(content, meta.filename ?? "");
@@ -656,6 +854,7 @@ export function analyze(input, options = {}) {
       retrieved: referential.retrieved,
       requested: requestedReferential,
       fallbackToDefault: requestedReferential !== referential.id,
+      source: { type: sourceType, url: sourceType === "remote" ? sourceUrl : null },
     },
     options: { pqc, dr },
     limitationNotice: LIMITATION_NOTICE,
@@ -713,21 +912,32 @@ export function analyze(input, options = {}) {
   const hasInconclusive = findings.some((f) => f.status === "inconclusive") || model.status === "inconclusive";
   const analysisStatus = model.status === "error" ? "error" : hasInconclusive ? "inconclusive" : "completed";
 
-  const metaExtra = formatId === "wireguard"
-    ? {
-        hooksPresent: model.hooks.present,
-        hooksNotExecuted: model.hooks.present
-          ? "Hook directives (PreUp, PostUp, PreDown, PostDown) were recorded but not executed or evaluated."
-          : null,
-        pqcNote: "WireGuard has no hybrid post-quantum key exchange. PresharedKey is its only static symmetric mitigation; external mechanisms such as Rosenpass are not inspected.",
-      }
-    : {
-        includesNotResolved: model.includes.length > 0
-          ? "Include directives were recorded but not resolved. Run the scanner on each included file."
-          : null,
-        templatesPresent: model.templates.length > 0,
-        pqcNote: "Post-quantum checks inspect proposal keywords only. strongSwan version, ML-KEM plugin/backend availability, certificate/signature algorithms and the negotiated key exchange are not verified.",
-      };
+  let metaExtra;
+  if (formatId === "wireguard") {
+    metaExtra = {
+      hooksPresent: model.hooks.present,
+      hooksNotExecuted: model.hooks.present
+        ? "Hook directives (PreUp, PostUp, PreDown, PostDown) were recorded but not executed or evaluated."
+        : null,
+      pqcNote: "WireGuard has no hybrid post-quantum key exchange. PresharedKey is its only static symmetric mitigation; external mechanisms such as Rosenpass are not inspected.",
+    };
+  } else if (formatId === "strongswan") {
+    metaExtra = {
+      includesNotResolved: model.includes.length > 0
+        ? "Include directives were recorded but not resolved. Run the scanner on each included file."
+        : null,
+      templatesPresent: model.templates.length > 0,
+      pqcNote: "Post-quantum checks inspect proposal keywords only. strongSwan version, ML-KEM plugin/backend availability, certificate/signature algorithms and the negotiated key exchange are not verified.",
+    };
+  } else if (formatId === "fortigate") {
+    metaExtra = {
+      pqcNote: "No post-quantum rule is defined for FortiGate configurations in this version. Proposal and secret settings outside vpn ipsec phase1/phase2 are not inspected.",
+    };
+  } else {
+    metaExtra = {
+      pqcNote: "No post-quantum rule is defined for pfSense/OPNsense config.xml in this version. Only <ipsec> phase1/phase2 entries are inspected.",
+    };
+  }
 
   return {
     ...base,

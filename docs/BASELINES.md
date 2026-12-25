@@ -21,24 +21,79 @@ An unknown referential name falls back to `default` and the report records
 `profile.requested` and `profile.fallbackToDefault`. If the selected
 referential has no rule for the detected format, the analysis status is
 `unsupported` and no rule is evaluated. This applies, for example, to `cnsa2`
-with a WireGuard file, even if the PQC or DR option is enabled.
+with a WireGuard, FortiGate or pfSense/OPNsense file, even if the PQC or DR
+option is enabled.
+
+## Remote referentials
+
+By default the scanner uses the embedded registry. It can also fetch a JSON
+manifest from an operator-configured URL so that referential metadata and
+rule lists stay up to date without rebuilding the scanner:
+
+- CLI: `--referentials-url https://example.test/referentials.json` or
+  `VPNSCAN_REFERENTIALS_URL`. `--offline` disables all remote fetching.
+- Web server: `REFERENTIALS_URL`. The browser calls only the same-origin
+  endpoint `/api/referentials`; it never fetches a remote URL directly.
+
+Privacy and supply-chain rules: the request is a GET with
+`Accept: application/json`, no body, no credentials, no cookies and no user
+configuration. The manifest contains metadata and known rule identifiers only,
+never code or expressions. Nothing is persisted to disk or browser storage. A
+manifest can overlay or add entries except `default`, which always stays
+embedded. URLs must use `https` (loopback `http` is accepted only for local
+tests), must not contain credentials, and redirects are re-checked. Fetches
+use a timeout (default 3 s) and a size limit (default 256 KiB). On any failure
+(network, HTTP, JSON, schema, unknown rule id, size, timeout) the embedded
+registry is used and a visible warning is shown. Every report records
+`profile.source` (`embedded` or remote URL).
+
+Manifest schema version 1 (example for one entry):
+
+```json
+{
+  "schemaVersion": 1,
+  "generated": "2026-12-25",
+  "ruleSet": { "id": "vpn-core", "version": "2026.12.5", "published": "2026-12-25" },
+  "referentials": [
+    {
+      "id": "anssi",
+      "short": "ANSSI",
+      "label": "ANSSI",
+      "description": "ANSSI IPsec guidance, project interpretation.",
+      "version": "2026.12.5",
+      "publisher": "ANSSI guides (project interpretation)",
+      "title": "ANSSI-aligned IPsec and WireGuard baseline (project interpretation)",
+      "published": "2026-12-25",
+      "retrieved": "2026-12-25",
+      "ruleSet": "vpn-core",
+      "rules": ["WG-001", "SW-001", "ANSSI-001"],
+      "sources": [{ "title": "ANSSI IPsec guide", "url": "https://messervices.cyber.gouv.fr/documents-guides/NT_IPsec.pdf" }]
+    }
+  ]
+}
+```
+
+A server can also serve its current registry at `/api/referentials` for
+inspection. Remote entries must use rule IDs that already exist in this
+scanner version; adding a new rule still requires a code change, fixtures and
+tests. The manifest cannot carry executable logic.
 
 All referentials below are project interpretations of public guidance. None
 is a qualification, certification or regulatory compliance result.
 
-## `default` — Project baseline (WireGuard + strongSwan, project profile)
+## `default` — Project baseline (WireGuard + strongSwan + FortiGate + pfSense, project profile)
 
-- Referential version: `2026.12.4`, published `2026-12-25`, retrieved `2026-12-25`.
+- Referential version: `2026.12.5`, published `2026-12-25`, retrieved `2026-12-25`.
 - Publisher: VPN Configuration Scanner project.
-- Rule set: `vpn-core` `2026.12.4`.
-- Base rules: WG-001 to WG-007, SW-001 to SW-007.
+- Rule set: `vpn-core` `2026.12.5`.
+- Base rules: WG-001 to WG-007, SW-001 to SW-007, FG-001 to FG-006, PF-001 to PF-006.
 - Type: **project interpretation** of WireGuard and strongSwan documentation,
   RFC 8247 and NIST FIPS 203. It is not tied to one regulator.
 
 ## `anssi` — ANSSI-aligned baseline (project interpretation)
 
-- Referential version: `2026.12.4`.
-- Base rules: WG-001 to WG-007, SW-001 to SW-007, ANSSI-001.
+- Referential version: `2026.12.5`.
+- Base rules: WG-001 to WG-007, SW-001 to SW-007, FG-001 to FG-006, PF-001 to PF-006, ANSSI-001.
 - ANSSI-001 checks observable proposal keywords: explicit IKE and ESP
   proposals combining AES-256 (`aes256gcm16` or `aes256`), SHA-256/SHA-384/
   SHA-512 (plus PRF for IKE), and DH groups `ecp256`, `ecp384`, `ecp521`,
@@ -51,8 +106,8 @@ is a qualification, certification or regulatory compliance result.
 
 ## `nist` — NIST-aligned baseline (project interpretation)
 
-- Referential version: `2026.12.4`.
-- Base rules: WG-001 to WG-007, SW-001 to SW-007, NIST-001.
+- Referential version: `2026.12.5`.
+- Base rules: WG-001 to WG-007, SW-001 to SW-007, FG-001 to FG-006, PF-001 to PF-006, NIST-001.
 - NIST-001 checks observable proposal keywords: explicit IKE and ESP proposals
   combining AES-128/192/256 (GCM or CBC), SHA-256/SHA-384/SHA-512 (plus PRF
   for IKE), and DH groups `ecp256`, `ecp384`, `ecp521`, `curve25519`,
@@ -66,8 +121,8 @@ is a qualification, certification or regulatory compliance result.
 
 ## `bsi` — BSI-aligned baseline (project interpretation)
 
-- Referential version: `2026.12.4`.
-- Base rules: WG-001 to WG-007, SW-001 to SW-007, BSI-001.
+- Referential version: `2026.12.5`.
+- Base rules: WG-001 to WG-007, SW-001 to SW-007, FG-001 to FG-006, PF-001 to PF-006, BSI-001.
 - BSI-001 checks observable proposal keywords: explicit IKE and ESP proposals
   combining AES-128-GCM or AES-256-GCM only (`aes128gcm16`, `aes256gcm16`),
   SHA-256/SHA-384/SHA-512 PRF for IKE, and DH groups `ecp256`, `ecp384`,
@@ -81,9 +136,9 @@ is a qualification, certification or regulatory compliance result.
 
 ## `cnsa2` — CNSA 2.0 observable IPsec baseline (project interpretation, strongSwan only)
 
-- Referential version: `2026.12.4`.
+- Referential version: `2026.12.5`.
 - Base rules: SW-001 to SW-007, CNSA-001.
-- Scope: strongSwan `swanctl.conf` only. WireGuard input returns `unsupported`.
+- Scope: strongSwan `swanctl.conf` only. WireGuard, FortiGate and pfSense/OPNsense input returns `unsupported`.
 - CNSA-001 checks observable proposal keywords: AES-256 (`aes256gcm16` or
   `aes256`), SHA-384/SHA-512 (plus `prfsha384`/`prfsha512` for IKE), DH group
   `ecp384`, `modp3072` or `modp4096`, and, when the PQC option is enabled,
@@ -150,6 +205,11 @@ is a qualification, certification or regulatory compliance result.
 | NIST SP 800-77r1 (2020) | https://csrc.nist.gov/pubs/sp/800/77/r1/final | 2026-12-25 |
 | NSA CNSA 2.0 FAQ v2.2 (October 2026) | https://media.defense.gov/2022/Sep/07/2003071836/-1/-1/0/CSI_CNSA_2.0__FAQ_v2.2.PDFA_2.0_FAQ_.PDF | 2026-12-25 |
 | CNSA 2.0 IPsec profile draft | https://datatracker.ietf.org/doc/draft-guthrie-cnsa2-ipsec-profile | 2026-12-25 |
+| Fortinet FortiOS CLI Reference (vpn ipsec phase1-interface / phase2-interface) | https://docs.fortinet.com/document/fortigate/7.6.0/cli-reference | 2026-12-25 |
+| pfSense IPsec documentation | https://docs.netgate.com/pfsense/en/latest/vpn/ipsec/index.html | 2026-12-25 |
+| OPNsense Virtual Private Networks (IPsec) | https://docs.opnsense.org/manual/vpnet.html | 2026-12-25 |
+| pfSense Backup and Restore (config.xml) | https://docs.netgate.com/pfsense/en/latest/backup/index.html | 2026-12-25 |
+| OPNsense Configuration | https://docs.opnsense.org/manual/config.html | 2026-12-25 |
 
 Classification of checks:
 
@@ -159,7 +219,11 @@ Classification of checks:
   PQ-001), DNS with full tunnel (WG-003), PFS (SW-002), IKEv2 over IKEv1
   (SW-003), pubkey over PSK (SW-004), file permissions and inline secrets
   (WG-005, SW-005), ML-KEM keyword presence (PQ-002), referential alignment
-  (ANSSI-001, NIST-001, BSI-001, CNSA-001), DR hardening (DR-001, DR-002).
+  (ANSSI-001, NIST-001, BSI-001, CNSA-001), DR hardening (DR-001, DR-002),
+  FortiGate IKEv2/algorithm/PFS/PSK checks (FG-001 to FG-004) and
+  pfSense/OPNsense IKEv2/algorithm/PFS/PSK checks (PF-001 to PF-004).
+- Unsupported coverage reporting: FG-006 and PF-006 list settings or elements
+  that were not evaluated.
 - Project interpretations: ANSSI-001, NIST-001, BSI-001, CNSA-001, DR-001,
   DR-002. They check observable keywords only.
 - Not established from static configuration: runtime state, endpoint security,

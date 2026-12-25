@@ -73,7 +73,8 @@ test("CLI uses only the base name in reports", () => {
 test("CLI lists referentials and templates", () => {
   const referentials = run(["--list-referentials"]);
   assert.equal(referentials.status, 0);
-  assert.match(referentials.stdout, /default \(2026\.12\.4\)/);
+  assert.match(referentials.stdout, /Source: embedded/);
+  assert.match(referentials.stdout, /default \(2026\.12\.5\)/);
   for (const id of ["anssi", "nist", "bsi", "cnsa2"]) {
     assert.match(referentials.stdout, new RegExp(`^${id} `, "m"));
   }

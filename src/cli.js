@@ -5,6 +5,7 @@ import { formatTextReport } from "./core/report.js";
 import { reorderConfig } from "./core/normalize.js";
 import { generateConfig, TEMPLATES } from "./core/generator.js";
 import { REFERENTIALS, DEFAULT_REFERENTIAL, DEFAULT_OPTIONS } from "./core/version.js";
+import { buildRegistry, fetchReferentialManifest } from "./core/referentials.js";
 
 const USAGE = `Usage:
   vpnscan <config-file> [--format text|json] [--referential <name>] [options] [--reorder]
@@ -29,6 +30,12 @@ Options:
   --generate <id>         Print a secure configuration template with placeholders.
   --list-referentials     List available referentials and their base rules.
   --list-templates        List available generator templates.
+  --referentials-url <u>  Fetch the referential manifest from an https URL
+                          (or VPNSCAN_REFERENTIALS_URL). On failure the
+                          embedded referentials are used with a warning.
+                          Only referential metadata and rule IDs are fetched;
+                          no configuration content is sent, nothing is saved.
+  --offline               Never fetch a remote referential manifest.
   --help                  Show this help
 
 Exit codes:
@@ -50,6 +57,8 @@ function parseArgs(argv) {
     generate: null,
     listReferentials: false,
     listTemplates: false,
+    referentialsUrl: null,
+    offline: false,
   };
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i];
@@ -64,6 +73,8 @@ function parseArgs(argv) {
     else if (a === "--generate") options.generate = argv[++i];
     else if (a === "--list-referentials" || a === "--list-baselines") options.listReferentials = true;
     else if (a === "--list-templates") options.listTemplates = true;
+    else if (a === "--referentials-url") options.referentialsUrl = argv[++i];
+    else if (a === "--offline") options.offline = true;
     else if (a.startsWith("-")) throw new Error(`Unknown option: ${a}`);
     else if (options.file === null) options.file = a;
     else throw new Error("Only one input file is accepted.");
@@ -77,16 +88,18 @@ function readInputFile(file) {
   return { content: readFileSync(file, "utf8"), fileMode: st.mode & 0o777 };
 }
 
-function printReferentials() {
+function printReferentials(registry, source) {
   const lines = [
     `Available referentials (default: ${DEFAULT_REFERENTIAL}):`,
+    `Source: ${source.type === "remote" ? `remote (${source.url})` : "embedded"}`,
+    "",
     "",
     "Optional criteria are added by options, not by the referential:",
     `  PQC option (default ${DEFAULT_OPTIONS.pqc ? "enabled" : "disabled"}): PQ-001 (WireGuard), PQ-002 (strongSwan)`,
     `  DR option (default ${DEFAULT_OPTIONS.dr ? "enabled" : "disabled"}): DR-001 (WireGuard), DR-002 (strongSwan), Diffusion Restreinte hardening`,
     "",
   ];
-  for (const r of Object.values(REFERENTIALS)) {
+  for (const r of Object.values(registry)) {
     lines.push(`${r.id} (${r.version}) - ${r.title}`);
     lines.push(`  Publisher: ${r.publisher}`);
     lines.push(`  Published: ${r.published}, retrieved: ${r.retrieved}`);
@@ -107,7 +120,34 @@ function printTemplates() {
   process.stdout.write(lines.join("\n") + "\n");
 }
 
-function main() {
+async function loadReferentials(options) {
+  const url = options.offline
+    ? null
+    : (options.referentialsUrl || process.env.VPNSCAN_REFERENTIALS_URL || null);
+  if (!url) {
+    return {
+      referentials: null,
+      registry: buildRegistry(null),
+      source: { type: "embedded", url: null },
+    };
+  }
+  const fetched = await fetchReferentialManifest(url);
+  if (!fetched.ok) {
+    console.error(`Warning: remote referentials were not used: ${fetched.error} Embedded referentials are used.`);
+    return {
+      referentials: null,
+      registry: buildRegistry(null),
+      source: { type: "embedded", url: null },
+    };
+  }
+  return {
+    referentials: fetched.referentials,
+    registry: buildRegistry(fetched.referentials),
+    source: { type: "remote", url: fetched.url },
+  };
+}
+
+async function main() {
   let options;
   try {
     options = parseArgs(process.argv.slice(2));
@@ -124,8 +164,10 @@ function main() {
     console.error("Error: --format must be text or json.");
     process.exit(2);
   }
-  if (options.listReferentials) { printReferentials(); return; }
   if (options.listTemplates) { printTemplates(); return; }
+
+  const loaded = await loadReferentials(options);
+  if (options.listReferentials) { printReferentials(loaded.registry, loaded.source); return; }
 
   if (options.generate) {
     if (options.file) {
@@ -136,6 +178,8 @@ function main() {
       referential: options.referential,
       pqc: options.pqc,
       dr: options.dr,
+      referentials: loaded.referentials,
+      referentialSource: loaded.source,
     });
     if (!generated.ok) {
       console.error(`Error: ${generated.error}`);
@@ -146,6 +190,7 @@ function main() {
         template: generated.template,
         format: generated.format,
         referential: generated.referential,
+        referentialSource: generated.referentialSource,
         options: generated.options,
         content: generated.content,
       }, null, 2) + "\n");
@@ -194,6 +239,8 @@ function main() {
     referential: options.referential,
     pqc: options.pqc,
     dr: options.dr,
+    referentials: loaded.referentials,
+    referentialSource: loaded.source,
   });
 
   if (options.format === "json") {
@@ -206,4 +253,4 @@ function main() {
   process.exitCode = hasFail || report.analysisStatus === "error" ? 1 : 0;
 }
 
-main();
+await main();

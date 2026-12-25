@@ -1,4 +1,5 @@
 import { REFERENTIALS, DEFAULT_REFERENTIAL, DEFAULT_OPTIONS } from "./version.js";
+import { buildRegistry } from "./referentials.js";
 
 // Secure configuration templates. Templates contain only explicit placeholders
 // and comments. No real key, secret or customer value is generated or embedded.
@@ -22,10 +23,13 @@ export const TEMPLATES = [
   },
 ];
 
-const ALLOWED_REFERENTIALS = {
-  "wireguard-client": ["default", "anssi", "nist", "bsi"],
-  "wireguard-site-to-site": ["default", "anssi", "nist", "bsi"],
-  "strongswan-site-to-site": ["default", "anssi", "nist", "bsi", "cnsa2"],
+// A template is compatible with a referential when the referential carries at
+// least one base rule for the template format. This also applies to remote
+// referentials that reuse known rule identifiers.
+const TEMPLATE_BASE_RULE = {
+  "wireguard-client": "WG-001",
+  "wireguard-site-to-site": "WG-001",
+  "strongswan-site-to-site": "SW-001",
 };
 
 function optionsLabel(options) {
@@ -174,14 +178,16 @@ export function generateConfig(templateId, options = {}) {
     };
   }
   const referentialId = options.referential ?? options.baseline ?? options.profile ?? DEFAULT_REFERENTIAL;
-  if (!Object.prototype.hasOwnProperty.call(REFERENTIALS, referentialId)) {
+  const registry = buildRegistry(options.referentials);
+  if (!Object.prototype.hasOwnProperty.call(registry, referentialId)) {
     return { ok: false, error: `Unknown referential: ${referentialId}. Use --list-referentials to see available referentials.` };
   }
-  const referential = REFERENTIALS[referentialId];
-  if (!ALLOWED_REFERENTIALS[template.id].includes(referentialId)) {
+  const referential = registry[referentialId];
+  const baseRule = TEMPLATE_BASE_RULE[template.id];
+  if (!referential.rules.includes(baseRule)) {
     return {
       ok: false,
-      error: `The referential "${referentialId}" does not apply to template "${template.id}". Allowed referentials: ${ALLOWED_REFERENTIALS[template.id].join(", ")}.`,
+      error: `The referential "${referentialId}" does not apply to template "${template.id}" (it has no ${template.format} base rule).`,
     };
   }
   const resolvedOptions = {
@@ -197,6 +203,11 @@ export function generateConfig(templateId, options = {}) {
     format: template.format,
     referential: referential.id,
     baseline: referential.id,
+    referentialSource: {
+      type: options.referentialSource?.type === "remote" ? "remote" : "embedded",
+      url: options.referentialSource?.type === "remote" && typeof options.referentialSource?.url === "string"
+        ? options.referentialSource.url.slice(0, 500) : null,
+    },
     options: resolvedOptions,
     content,
   };
