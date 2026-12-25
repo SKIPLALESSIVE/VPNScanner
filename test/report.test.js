@@ -16,7 +16,8 @@ test("text report is deterministic and contains no secrets", () => {
   }
   assert.match(a, /Scanner version:/);
   assert.match(a, /Rule set:/);
-  assert.match(a, /Profile:/);
+  assert.match(a, /Referential:/);
+  assert.match(a, /Options: PQC enabled, DR disabled/);
   assert.match(a, /Analysis status:/);
   assert.match(a, /Limitations/);
   assert.match(a, /static analysis is not a security or compliance guarantee/i);

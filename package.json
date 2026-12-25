@@ -1,6 +1,6 @@
 {
   "name": "vpn-configuration-scanner",
-  "version": "0.3.0",
+  "version": "0.4.0",
   "description": "Defensive, local-first static scanner for VPN configuration files",
   "type": "module",
   "license": "GPL-3.0-or-later",

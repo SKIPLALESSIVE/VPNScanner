@@ -1,17 +1,19 @@
 import {
-  analyze, BASELINES, DEFAULT_BASELINE, generateConfig, reorderConfig,
-  RULES_BY_ID, TEMPLATES,
+  analyze, REFERENTIALS, DEFAULT_REFERENTIAL, DEFAULT_OPTIONS, generateConfig,
+  reorderConfig, RULES_BY_ID, TEMPLATES,
 } from "/src/core/index.js";
 
 const fileInput = document.getElementById("file-input");
 const contentInput = document.getElementById("content-input");
-const baselineSelect = document.getElementById("baseline-select");
+const referentialList = document.getElementById("referential-list");
 const baselinePanel = document.getElementById("baseline-panel");
 const baselineTitle = document.getElementById("baseline-title");
 const baselineVersion = document.getElementById("baseline-version");
 const baselinePublisher = document.getElementById("baseline-publisher");
 const baselinePublished = document.getElementById("baseline-published");
 const baselineRules = document.getElementById("baseline-rules");
+const pqcToggle = document.getElementById("pqc-toggle");
+const drToggle = document.getElementById("dr-toggle");
 const scanBtn = document.getElementById("scan-btn");
 const reorderBtn = document.getElementById("reorder-btn");
 const clearBtn = document.getElementById("clear-btn");
@@ -31,26 +33,21 @@ const templateSelect = document.getElementById("template-select");
 const generateBtn = document.getElementById("generate-btn");
 const generatorError = document.getElementById("generator-error");
 const generatorOutput = document.getElementById("generator-output");
+const generatorContext = document.getElementById("generator-context");
 const copyGeneratorBtn = document.getElementById("copy-generator-btn");
 const copyGeneratorStatus = document.getElementById("copy-generator-status");
 
 const MAX_BYTES = 64 * 1024;
+const BADGES = { default: "PJ", anssi: "AN", nist: "NI", bsi: "BS", cnsa2: "CN" };
+const SOURCES = {
+  default: "Project baseline",
+  anssi: "ANSSI guides",
+  nist: "NIST SP 800-77r1",
+  bsi: "BSI TR-02102-3",
+  cnsa2: "NSA CNSA 2.0 FAQ",
+};
 let loadedFilename = null;
-
-for (const b of Object.values(BASELINES)) {
-  const opt = document.createElement("option");
-  opt.value = b.id;
-  opt.textContent = `${b.id} (${b.version}) - ${b.title}`;
-  baselineSelect.append(opt);
-}
-baselineSelect.value = DEFAULT_BASELINE;
-
-for (const t of TEMPLATES) {
-  const opt = document.createElement("option");
-  opt.value = t.id;
-  opt.textContent = `${t.id} - ${t.label}`;
-  templateSelect.append(opt);
-}
+let currentReferential = DEFAULT_REFERENTIAL;
 
 function el(tag, attrs = {}, text) {
   const node = document.createElement(tag);
@@ -64,22 +61,53 @@ function el(tag, attrs = {}, text) {
   return node;
 }
 
-function renderBaselineCard(baselineId) {
-  const b = BASELINES[baselineId] ?? BASELINES[DEFAULT_BASELINE];
-  baselinePanel.dataset.baseline = b.id;
-  baselineTitle.textContent = b.title;
-  baselineVersion.textContent = b.version;
-  baselinePublisher.textContent = b.publisher;
-  baselinePublished.textContent = b.published;
-  baselineRules.replaceChildren();
-  for (const id of b.rules) {
-    const title = RULES_BY_ID[id]?.title ?? id;
-    baselineRules.append(el("span", { class: "rule-chip", title }, id));
-  }
+for (const r of Object.values(REFERENTIALS)) {
+  const label = el("label", { class: "ref-card" });
+  label.dataset.ref = r.id;
+  const input = el("input", { type: "radio", name: "referential", value: r.id });
+  input.checked = r.id === DEFAULT_REFERENTIAL;
+  const logo = el("span", { class: "ref-logo" }, BADGES[r.id] ?? r.id.slice(0, 2).toUpperCase());
+  const name = el("span", { class: "ref-name" }, r.label ?? r.id);
+  const source = el("span", { class: "ref-source" }, SOURCES[r.id] ?? r.publisher);
+  label.append(input, logo, name, source);
+  input.addEventListener("change", () => {
+    if (input.checked) selectReferential(r.id);
+  });
+  referentialList.append(label);
 }
 
-renderBaselineCard(DEFAULT_BASELINE);
-baselineSelect.addEventListener("change", () => renderBaselineCard(baselineSelect.value));
+for (const t of TEMPLATES) {
+  const opt = document.createElement("option");
+  opt.value = t.id;
+  opt.textContent = `${t.id} - ${t.label}`;
+  templateSelect.append(opt);
+}
+
+function selectReferential(id) {
+  const r = REFERENTIALS[id] ?? REFERENTIALS[DEFAULT_REFERENTIAL];
+  currentReferential = r.id;
+  baselinePanel.dataset.referential = r.id;
+  baselineTitle.textContent = r.title;
+  baselineVersion.textContent = r.version;
+  baselinePublisher.textContent = r.publisher;
+  baselinePublished.textContent = r.published;
+  baselineRules.replaceChildren();
+  for (const ruleId of r.rules) {
+    const title = RULES_BY_ID[ruleId]?.title ?? ruleId;
+    baselineRules.append(el("span", { class: "rule-chip", title }, ruleId));
+  }
+  for (const card of referentialList.querySelectorAll(".ref-card")) {
+    card.classList.toggle("selected", card.dataset.ref === r.id);
+  }
+  updateGeneratorContext();
+}
+
+function updateGeneratorContext() {
+  const pqc = pqcToggle.checked ? "enabled" : "disabled";
+  const dr = drToggle.checked ? "enabled" : "disabled";
+  generatorContext.textContent =
+    `Template will use referential "${currentReferential}" with PQC ${pqc} and DR ${dr}. The template must support the selected referential.`;
+}
 
 function showError(message) {
   errorEl.textContent = message;
@@ -109,6 +137,14 @@ async function copyOutput(textarea, statusEl) {
     statusEl.textContent = "Automatic copy failed. The text is selected: press Ctrl+C.";
   }
 }
+
+selectReferential(DEFAULT_REFERENTIAL);
+pqcToggle.checked = DEFAULT_OPTIONS.pqc;
+drToggle.checked = DEFAULT_OPTIONS.dr;
+updateGeneratorContext();
+
+pqcToggle.addEventListener("change", updateGeneratorContext);
+drToggle.addEventListener("change", updateGeneratorContext);
 
 fileInput.addEventListener("change", async () => {
   const file = fileInput.files?.[0];
@@ -164,7 +200,11 @@ generateBtn.addEventListener("click", () => {
   generatorOutput.value = "";
   copyGeneratorStatus.textContent = "";
   try {
-    const result = generateConfig(templateSelect.value, { baseline: baselineSelect.value });
+    const result = generateConfig(templateSelect.value, {
+      referential: currentReferential,
+      pqc: pqcToggle.checked,
+      dr: drToggle.checked,
+    });
     if (!result.ok) {
       generatorError.textContent = result.error;
       generatorError.hidden = false;
@@ -187,7 +227,11 @@ scanBtn.addEventListener("click", () => {
   }
   errorEl.hidden = true;
   try {
-    const report = analyze({ content, filename: loadedFilename }, { baseline: baselineSelect.value });
+    const report = analyze({ content, filename: loadedFilename }, {
+      referential: currentReferential,
+      pqc: pqcToggle.checked,
+      dr: drToggle.checked,
+    });
     renderReport(report);
   } catch {
     clearReport();
@@ -207,14 +251,15 @@ function renderReport(report) {
   const addRow = (k, v) => { dl.append(el("dt", {}, k), el("dd", {}, v)); };
   addRow("Scanner version", report.scannerVersion);
   addRow("Rule set", `${report.ruleSetId} ${report.ruleSetVersion}`);
-  addRow("Baseline (referential)", `${report.profile.id} (${report.profile.version}) - ${report.profile.title}`);
+  addRow("Referential", `${report.profile.id} (${report.profile.version}) - ${report.profile.title}`);
+  addRow("Options", `PQC ${report.options?.pqc ? "enabled" : "disabled"} · DR ${report.options?.dr ? "enabled" : "disabled"}`);
   addRow("Recognized format", report.input.recognizedFormat ?? "none (unsupported)");
   addRow("Analysis status", report.analysisStatus);
   metaEl.append(dl);
 
-  if (report.profile.fallbackToDefault && report.profile.requested !== DEFAULT_BASELINE) {
+  if (report.profile.fallbackToDefault && report.profile.requested !== DEFAULT_REFERENTIAL) {
     metaEl.append(el("p", { class: "alert error" },
-      `Requested baseline "${report.profile.requested}" is not available. The default baseline was used.`));
+      `Requested referential "${report.profile.requested}" is not available. The default referential was used.`));
   }
 
   const counts = new Map();
@@ -265,19 +310,34 @@ function renderReport(report) {
     findingsEl.append(card);
   }
 
-  const pqcFindings = report.findings.filter((f) => /^(PQ-|CNSA-)/.test(f.ruleId));
   pqcEl.append(el("h3", {}, "Post-quantum readiness"));
-  if (pqcFindings.length === 0) {
-    pqcEl.append(el("p", {}, "No PQC or CNSA rule was evaluated for this input and baseline."));
+  if (!report.options?.pqc) {
+    pqcEl.append(el("p", {}, "PQC option disabled for this scan. No post-quantum rule was evaluated."));
   } else {
-    const ul = el("ul");
-    for (const f of pqcFindings) {
-      ul.append(el("li", {}, `${f.ruleId} (${f.status}, severity: ${f.severity}): ${f.detail}`));
+    const pqcFindings = report.findings.filter((f) => /^PQ-/.test(f.ruleId));
+    if (pqcFindings.length === 0) {
+      pqcEl.append(el("p", {}, "No PQC rule applies to this input and referential."));
+    } else {
+      const ul = el("ul");
+      for (const f of pqcFindings) {
+        ul.append(el("li", {}, `${f.ruleId} (${f.status}, severity: ${f.severity}): ${f.detail}`));
+      }
+      pqcEl.append(ul);
     }
-    pqcEl.append(ul);
   }
-  if (report.meta?.pqcNote) {
+  if (report.meta?.pqcNote && report.options?.pqc) {
     pqcEl.append(el("p", { class: "notice" }, report.meta.pqcNote));
+  }
+  if (report.options?.dr) {
+    const drFindings = report.findings.filter((f) => /^DR-/.test(f.ruleId));
+    if (drFindings.length > 0) {
+      const ul = el("ul");
+      for (const f of drFindings) {
+        ul.append(el("li", {}, `${f.ruleId} (${f.status}, severity: ${f.severity}): ${f.detail}`));
+      }
+      pqcEl.append(el("h3", {}, "Restricted-diffusion hardening (DR)"));
+      pqcEl.append(ul);
+    }
   }
 
   if (report.skippedChecks.length > 0) {
@@ -289,12 +349,8 @@ function renderReport(report) {
     skippedEl.append(ul);
   }
 
-  if (report.meta?.hooksNotExecuted) {
-    limitsEl.append(el("p", {}, report.meta.hooksNotExecuted));
-  }
-  if (report.meta?.includesNotResolved) {
-    limitsEl.append(el("p", {}, report.meta.includesNotResolved));
-  }
+  if (report.meta?.hooksNotExecuted) limitsEl.append(el("p", {}, report.meta.hooksNotExecuted));
+  if (report.meta?.includesNotResolved) limitsEl.append(el("p", {}, report.meta.includesNotResolved));
   if (report.meta?.baselineNotApplicable) {
     limitsEl.append(el("p", { class: "notice" }, report.meta.baselineNotApplicable));
   }

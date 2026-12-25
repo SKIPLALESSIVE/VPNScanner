@@ -8,9 +8,11 @@ export function formatTextReport(report) {
   out.push("VPN Configuration Scanner - static analysis report");
   out.push(`Scanner version: ${report.scannerVersion}`);
   out.push(`Rule set: ${report.ruleSetId} ${report.ruleSetVersion}`);
-  out.push(`Profile: ${report.profile.id} (${report.profile.version}) - ${report.profile.title}`);
+  out.push(`Referential: ${report.profile.id} (${report.profile.version}) - ${report.profile.title}`);
+  const opts = report.options ?? {};
+  out.push(`Options: PQC ${opts.pqc ? "enabled" : "disabled"}, DR ${opts.dr ? "enabled" : "disabled"}`);
   if (report.profile.fallbackToDefault && report.profile.requested !== "default") {
-    out.push(`Requested profile "${report.profile.requested}" is not available. The default profile was used.`);
+    out.push(`Requested referential "${report.profile.requested}" is not available. The default referential was used.`);
   }
   out.push("");
   out.push("Input");

@@ -1,4 +1,4 @@
-import { BASELINES, DEFAULT_BASELINE } from "./version.js";
+import { REFERENTIALS, DEFAULT_REFERENTIAL, DEFAULT_OPTIONS } from "./version.js";
 
 // Secure configuration templates. Templates contain only explicit placeholders
 // and comments. No real key, secret or customer value is generated or embedded.
@@ -22,27 +22,41 @@ export const TEMPLATES = [
   },
 ];
 
-const ALLOWED_BASELINES = {
-  "wireguard-client": ["default", "wireguard", "pqc"],
-  "wireguard-site-to-site": ["default", "wireguard", "pqc"],
-  "strongswan-site-to-site": ["default", "strongswan", "pqc", "cnsa2"],
+const ALLOWED_REFERENTIALS = {
+  "wireguard-client": ["default", "anssi", "nist", "bsi"],
+  "wireguard-site-to-site": ["default", "anssi", "nist", "bsi"],
+  "strongswan-site-to-site": ["default", "anssi", "nist", "bsi", "cnsa2"],
 };
 
-function wireguardHeader(title, baseline) {
-  return [
+function optionsLabel(options) {
+  return `PQC ${options.pqc ? "enabled" : "disabled"}, DR ${options.dr ? "enabled" : "disabled"}`;
+}
+
+function wireguardHeader(title, referential, options) {
+  const lines = [
     `# Generated secure template - ${title}.`,
-    "# Baseline: " + baseline.id + " (" + baseline.title + ").",
+    `# Referential: ${referential.id} (${referential.title}).`,
+    `# Options: ${optionsLabel(options)}.`,
     "# Every <...> placeholder must be replaced before use. This file contains no keys.",
     "# Generate keys locally with `wg genkey`, `wg pubkey` and `wg genpsk`.",
     "# Store the final file with mode 600 (chmod 600 <file>).",
-    "# Post-quantum note: WireGuard has no hybrid post-quantum key exchange.",
-    "# PresharedKey is the only static symmetric mitigation against recorded traffic.",
-    "# Re-scan the edited file with vpnscan or the web interface.",
-  ].join("\n");
+  ];
+  if (options.pqc && options.dr) {
+    lines.push("# PQC: PresharedKey is the only static symmetric mitigation; WireGuard has no hybrid PQ key exchange.");
+    lines.push("# DR (Diffusion Restreinte): PresharedKey on every peer, DNS on full tunnel, mode 600.");
+  } else if (options.pqc) {
+    lines.push("# PQC: PresharedKey is the only static symmetric mitigation; WireGuard has no hybrid PQ key exchange.");
+  } else if (options.dr) {
+    lines.push("# DR (Diffusion Restreinte): PresharedKey on every peer, DNS on full tunnel, mode 600.");
+  } else {
+    lines.push("# PQC option disabled: no post-quantum readiness rule is applied.");
+  }
+  lines.push("# Re-scan the edited file with vpnscan or the web interface.");
+  return lines.join("\n");
 }
 
-function wireguardClient(baseline) {
-  return `${wireguardHeader("WireGuard remote-access client (full tunnel)", baseline)}
+function wireguardClient(referential, options) {
+  return `${wireguardHeader("WireGuard remote-access client (full tunnel)", referential, options)}
 
 [Interface]
 PrivateKey = <REPLACE_WITH_WG_PRIVATE_KEY>
@@ -59,8 +73,8 @@ PersistentKeepalive = 25
 `;
 }
 
-function wireguardSiteToSite(baseline) {
-  return `${wireguardHeader("WireGuard site-to-site gateway (two peers)", baseline)}
+function wireguardSiteToSite(referential, options) {
+  return `${wireguardHeader("WireGuard site-to-site gateway (two peers)", referential, options)}
 
 [Interface]
 PrivateKey = <REPLACE_WITH_WG_PRIVATE_KEY>
@@ -84,20 +98,31 @@ PersistentKeepalive = 25
 `;
 }
 
-function strongSwanSiteToSite(baseline) {
-  const ikeProposal = baseline.id === "cnsa2"
-    ? "aes256gcm16-prfsha384-ecp384-ke1_mlkem1024"
-    : "aes256gcm16-prfsha384-ecp384-ke1_mlkem768";
-  const pqcLine = baseline.id === "cnsa2"
-    ? "# IKE proposal: AES-256-GCM, SHA-384 PRF, ECP-384 and ML-KEM-1024 (CNSA 2.0 keywords)."
-    : "# IKE proposal: AES-256-GCM, SHA-384 PRF, ECP-384 and hybrid ML-KEM-768.";
-  return `# Generated secure template - strongSwan IKEv2 site-to-site (certificates).
-# Baseline: ${baseline.id} (${baseline.title}).
-# All identities, addresses and file names are placeholders. Replace them.
-# This file contains no secret. Use public-key authentication and certificate files.
-# ${pqcLine}
-# ML-KEM requires strongSwan 6.0 or later with an ML-KEM capable backend.
-# Store the final file with mode 600. Re-scan the edited file before use.
+function strongSwanSiteToSite(referential, options) {
+  let ikeProposal = "aes256gcm16-prfsha384-ecp384";
+  if (options.pqc) {
+    ikeProposal += referential.id === "cnsa2" ? "-ke1_mlkem1024" : "-ke1_mlkem768";
+  }
+  const lines = [
+    "# Generated secure template - strongSwan IKEv2 site-to-site (certificates).",
+    `# Referential: ${referential.id} (${referential.title}).`,
+    `# Options: ${optionsLabel(options)}.`,
+    "# All identities, addresses and file names are placeholders. Replace them.",
+    "# This file contains no secret. Use public-key authentication and certificate files.",
+  ];
+  if (options.pqc) {
+    lines.push(referential.id === "cnsa2"
+      ? "# IKE proposal: AES-256-GCM, SHA-384 PRF, ECP-384 and ML-KEM-1024 (CNSA 2.0 keywords)."
+      : "# IKE proposal: AES-256-GCM, SHA-384 PRF, ECP-384 and hybrid ML-KEM-768.");
+    lines.push("# ML-KEM requires strongSwan 6.0 or later with an ML-KEM capable backend.");
+  } else {
+    lines.push("# IKE proposal: AES-256-GCM, SHA-384 PRF and ECP-384. PQC option disabled.");
+  }
+  if (options.dr) {
+    lines.push("# DR (Diffusion Restreinte): IKEv2, public-key authentication, explicit strong proposals, mode 600.");
+  }
+  lines.push("# Store the final file with mode 600. Re-scan the edited file before use.");
+  return `${lines.join("\n")}
 
 connections {
   site-to-site {
@@ -131,11 +156,11 @@ connections {
 `;
 }
 
-function renderTemplate(id, baseline) {
+function renderTemplate(id, referential, options) {
   switch (id) {
-    case "wireguard-client": return wireguardClient(baseline);
-    case "wireguard-site-to-site": return wireguardSiteToSite(baseline);
-    case "strongswan-site-to-site": return strongSwanSiteToSite(baseline);
+    case "wireguard-client": return wireguardClient(referential, options);
+    case "wireguard-site-to-site": return wireguardSiteToSite(referential, options);
+    case "strongswan-site-to-site": return strongSwanSiteToSite(referential, options);
     default: return null;
   }
 }
@@ -148,25 +173,31 @@ export function generateConfig(templateId, options = {}) {
       error: `Unknown template: ${templateId}. Use --list-templates to see available templates.`,
     };
   }
-  const baselineId = options.baseline ?? options.profile ?? DEFAULT_BASELINE;
-  if (!Object.prototype.hasOwnProperty.call(BASELINES, baselineId)) {
-    return { ok: false, error: `Unknown baseline: ${baselineId}. Use --list-baselines to see available baselines.` };
+  const referentialId = options.referential ?? options.baseline ?? options.profile ?? DEFAULT_REFERENTIAL;
+  if (!Object.prototype.hasOwnProperty.call(REFERENTIALS, referentialId)) {
+    return { ok: false, error: `Unknown referential: ${referentialId}. Use --list-referentials to see available referentials.` };
   }
-  const baseline = BASELINES[baselineId];
-  if (!ALLOWED_BASELINES[template.id].includes(baselineId)) {
+  const referential = REFERENTIALS[referentialId];
+  if (!ALLOWED_REFERENTIALS[template.id].includes(referentialId)) {
     return {
       ok: false,
-      error: `The baseline "${baselineId}" does not apply to template "${template.id}". Allowed baselines: ${ALLOWED_BASELINES[template.id].join(", ")}.`,
+      error: `The referential "${referentialId}" does not apply to template "${template.id}". Allowed referentials: ${ALLOWED_REFERENTIALS[template.id].join(", ")}.`,
     };
   }
-  const content = renderTemplate(template.id, baseline);
+  const resolvedOptions = {
+    pqc: options.pqc === undefined ? DEFAULT_OPTIONS.pqc : Boolean(options.pqc),
+    dr: options.dr === undefined ? DEFAULT_OPTIONS.dr : Boolean(options.dr),
+  };
+  const content = renderTemplate(template.id, referential, resolvedOptions);
   if (!content) return { ok: false, error: `Template "${templateId}" has no renderer.` };
   return {
     ok: true,
     template: template.id,
     label: template.label,
     format: template.format,
-    baseline: baseline.id,
+    referential: referential.id,
+    baseline: referential.id,
+    options: resolvedOptions,
     content,
   };
 }

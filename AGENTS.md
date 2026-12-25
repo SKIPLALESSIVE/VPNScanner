@@ -33,8 +33,10 @@ The scanner may inspect:
 
 Implemented supporting features:
 
-- selectable, versioned baselines (referentials) with an explicit default
-  baseline recorded in every report;
+- selectable, versioned referentials (`default`, `anssi`, `nist`, `bsi`,
+  `cnsa2`) with an explicit default referential recorded in every report;
+- independent criteria options: PQC (post-quantum readiness, default enabled)
+  and DR (Diffusion Restreinte hardening, default disabled);
 - a fail-closed line-order normalizer that only moves whole lines or blocks;
 - a secure configuration template generator that emits placeholders only.
 
@@ -85,11 +87,22 @@ Feature-specific privacy rules:
 - Apply strict limits to file size, nesting, recursion, decompression, token count, and analysis time.
 - Keep detection rules data-driven where practical, but do not use an unrestricted expression language or dynamic code loading.
 - Every finding must have a stable identifier and every report must record the scanner version, rule-set version, selected baseline, and analysis status.
-- Baselines live in one registry (`BASELINES` in `src/core/version.js`) with an
-  explicit default (`default`). Every baseline records version, publisher,
-  title, publication date, retrieval date, rule set and rule list. Unknown
-  names fall back to the default and record the fallback. A baseline with no
-  rule for the detected format yields `unsupported`, not a pass.
+- Referentials live in one registry (`REFERENTIALS` in `src/core/version.js`)
+  with an explicit default (`default`). Every referential records version,
+  publisher, title, publication date, retrieval date, rule set and base rule
+  list. Unknown names fall back to the default and record the fallback. A
+  referential with no rule for the detected format yields `unsupported`, not a
+  pass (for example `cnsa2` on a WireGuard file, even with options enabled).
+- PQC and DR are criteria options, not referentials. They are recorded in
+  `report.options` and add `PQ-001`/`PQ-002` (PQC) and `DR-001`/`DR-002` (DR)
+  to the active rule set. The PQC option also controls whether `CNSA-001`
+  requires `mlkem1024`. Keep referential metadata separate from option state.
+- Referentials must name their actual source (ANSSI, NIST, BSI, NSA CNSA 2.0
+  or project) and must state that each alignment rule is a project
+  interpretation of observable keywords, not a qualification, classification
+  or compliance result. DR means Diffusion Restreinte (French classification
+  level); DR rules are project hardening interpretations, not a classification
+  decision.
 - The normalizer must only move whole lines or blocks. It must preserve values,
   comments and formatting as far as possible, be idempotent, and refuse input
   that the parser reports as malformed, duplicated, ambiguous, inherited or
@@ -116,11 +129,13 @@ Use the statuses `pass`, `fail`, `warning`, `not_applicable`, `unsupported`, and
 
 Current rule groups: WireGuard (`WG-001` to `WG-007`), strongSwan (`SW-001`
 to `SW-007`), post-quantum readiness (`PQ-001` for WireGuard preshared key,
-`PQ-002` for strongSwan ML-KEM proposal keyword) and CNSA 2.0 observable
-proposal alignment (`CNSA-001`, `cnsa2` baseline only). PQC and CNSA rules
-check observable keywords only: they must state that version, crypto backend,
-certificate/signature algorithms, external post-quantum mechanisms and the
-negotiated key exchange were not verified.
+`PQ-002` for strongSwan ML-KEM proposal keyword; added by the PQC option),
+referential alignment (`ANSSI-001`, `NIST-001`, `BSI-001`, `CNSA-001`;
+strongSwan only) and restricted-diffusion hardening (`DR-001` WireGuard,
+`DR-002` strongSwan; added by the DR option). PQC, alignment and DR rules
+check observable keywords only: they must state what was not verified
+(version, crypto backend, certificate/signature algorithms, external
+post-quantum mechanisms, negotiated key exchange, key custody, runtime state).
 
 Autofixes are opt-in. Show a diff before applying one, preserve comments and formatting where possible, create a backup, and never modify private keys or credentials. If a safe mechanical fix cannot be guaranteed, provide guidance only.
 
@@ -128,11 +143,13 @@ Autofixes are opt-in. Show a diff before applying one, preserve comments and for
 
 Security and regulatory profiles must be versioned and traceable to primary sources. Record the publisher, document title, revision, publication date, applicable product versions, and retrieval date.
 
-Implemented baselines: `default` (both formats, includes PQC rules),
-`wireguard`, `strongswan`, `pqc` (post-quantum readiness) and `cnsa2`
-(observable CNSA 2.0 IPsec keywords for strongSwan only). The `cnsa2` baseline
-is a project interpretation of public NSA and strongSwan material; it must
-never be described as a CNSA 2.0 certification or a compliance result.
+Implemented referentials: `default` (project), `anssi`, `nist`, `bsi`
+(observable IPsec/WireGuard alignment rules, project interpretations) and
+`cnsa2` (observable CNSA 2.0 IPsec keywords for strongSwan only). Criteria
+options: PQC and DR. None of these is a qualification, certification or
+compliance result; the reports must say so. Referential metadata records the
+publisher, document titles, revision dates and retrieval dates of the source
+material in `docs/BASELINES.md`.
 
 Differentiate clearly between:
 
@@ -169,8 +186,10 @@ Do not weaken a security check merely to make a test pass. If expected behavior 
 - Test that logs, reports, analytics payloads, and exceptions do not contain fixture secrets.
 - Test rule behavior against every supported product/version combination claimed in documentation.
 - A new rule is incomplete without at least one true-positive and one true-negative fixture.
-- Test every baseline: default selection, rule filtering per format, unsupported
-  format/baseline combinations, unknown-name fallback, and PQC/CNSA fixtures.
+- Test every referential and option combination: default selection, rule
+  filtering per format, unsupported format/referential combinations (with and
+  without options), unknown-name fallback, PQC/CNSA/ANSSI/NIST/BSI/DR fixtures,
+  and the `--pqc`/`--no-pqc` and `--dr`/`--no-dr` flags.
 - Test the normalizer for canonical order, comment and value preservation,
   idempotence, analysis parity before/after, and refusal of malformed,
   duplicated, include and inheritance input. Diagnostics must never contain

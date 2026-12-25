@@ -3,7 +3,8 @@ import { parseStrongSwan, WEAK_ALGORITHMS, DH_GROUPS } from "./parser-strongswan
 import { RULES, RULES_BY_ID } from "./rules.js";
 import { redactDirectiveLine } from "./redact.js";
 import {
-  BASELINES, DEFAULT_BASELINE, LIMITATION_NOTICE, RULE_SET, SCANNER_VERSION, FORMATS,
+  REFERENTIALS, DEFAULT_REFERENTIAL, DEFAULT_OPTIONS, LIMITATION_NOTICE, RULE_SET,
+  SCANNER_VERSION, FORMATS,
 } from "./version.js";
 
 const PARSERS = {
@@ -46,7 +47,7 @@ function makeFinding(rule, status, evidence, detail) {
   };
 }
 
-function evaluateWireGuardRule(rule, model, content, meta) {
+function evaluateWireGuardRule(rule, model, content, meta, options = {}) {
   const ev = (line, text) => ({ file: meta.filename ?? null, line, text });
 
   switch (rule.id) {
@@ -167,6 +168,36 @@ function evaluateWireGuardRule(rule, model, content, meta) {
         "All peers have a PresharedKey. This adds symmetric post-quantum protection, but WireGuard has no hybrid post-quantum key exchange.");
     }
 
+    case "DR-001": {
+      if (model.peers.length === 0) {
+        return makeFinding(rule, "not_applicable", [], "No [Peer] section was found.");
+      }
+      const issues = [];
+      for (const p of model.peers) {
+        if (!p.presharedKey.present) {
+          issues.push(ev(p.sectionLine, "[Peer] has no PresharedKey (DR hardening)"));
+        }
+      }
+      const full = model.peers.filter((p) => p.allowedIPs.fullTunnel);
+      if (full.length > 0 && !model.interface.dns.present) {
+        for (const p of full) {
+          issues.push(ev(p.sectionLine, "[Peer] routes all traffic but [Interface] has no DNS (DR hardening)"));
+        }
+      }
+      if (meta.fileMode != null) {
+        const mode = meta.fileMode & 0o777;
+        if ((mode & 0o077) !== 0) {
+          issues.push(ev(0, `File mode ${mode.toString(8).padStart(3, "0")} allows group or other access (DR hardening)`));
+        }
+      }
+      if (issues.length > 0) {
+        return makeFinding(rule, "fail", issues,
+          `${issues.length} restricted-diffusion hardening issue(s) were found.`);
+      }
+      return makeFinding(rule, "pass", [],
+        "All peers have a PresharedKey, full-tunnel routing has DNS, and no loose file mode was found.");
+    }
+
     default:
       return makeFinding(rule, "not_applicable", [], "No evaluator is defined for this rule.");
   }
@@ -185,38 +216,167 @@ function proposalHasPfs(tokens) {
 }
 
 const PQ_KEX = new Set(["mlkem512", "mlkem768", "mlkem1024"]);
-const CNSA_ALLOWED_DH = new Set(["ecp384", "modp3072", "modp4096"]);
-const CNSA_BAD_TOKEN = /^(des|3des|blowfish.*|cast128|rc4|null|md5|md5_128|sha1|sha1_160|sha|modp(768|1024|1024s160|1536|2048|2048s224|2048s256)|ecp(192|224|256|521)|curve25519|curve448|x25519|x448|mlkem512|mlkem768|aes128|aes192|camellia.*|chacha20poly1305.*|aes(128|192)gcm\d*)$/;
 
-// Returns a list of reasons why one parsed proposal does not match the
-// observable CNSA 2.0 profile. An empty list means the proposal is aligned.
-function cnsaProposalIssues(tokens, kind) {
+// Observable proposal profiles for the referential-specific alignment rules.
+// Each list is a project interpretation of public guidance; see docs/RULES.md.
+const ALIGNMENT_PROFILES = {
+  "ANSSI-001": {
+    label: "ANSSI-aligned",
+    ciphers: ["aes256gcm16", "aes256"],
+    integrity: ["sha256", "sha384", "sha512"],
+    prf: ["prfsha256", "prfsha384", "prfsha512"],
+    dh: ["ecp256", "ecp384", "ecp521", "modp3072", "modp4096", "modp6144", "modp8192"],
+  },
+  "NIST-001": {
+    label: "NIST-aligned",
+    ciphers: ["aes128gcm16", "aes192gcm16", "aes256gcm16", "aes128", "aes192", "aes256"],
+    integrity: ["sha256", "sha384", "sha512"],
+    prf: ["prfsha256", "prfsha384", "prfsha512"],
+    dh: [
+      "modp2048", "modp2048s256", "modp3072", "modp4096", "modp6144", "modp8192",
+      "ecp256", "ecp384", "ecp521", "curve25519", "curve448", "x25519", "x448",
+    ],
+  },
+  "BSI-001": {
+    label: "BSI-aligned",
+    ciphers: ["aes128gcm16", "aes256gcm16"],
+    integrity: [],
+    prf: ["prfsha256", "prfsha384", "prfsha512"],
+    dh: ["ecp256", "ecp384", "ecp521", "modp3072", "modp4096"],
+  },
+  "CNSA-001": {
+    label: "observable CNSA 2.0",
+    ciphers: ["aes256gcm16", "aes256"],
+    integrity: ["sha384", "sha512"],
+    prf: ["prfsha384", "prfsha512"],
+    dh: ["ecp384", "modp3072", "modp4096"],
+  },
+  "DR-002": {
+    label: "restricted-diffusion hardening",
+    ciphers: ["aes256gcm16", "aes256"],
+    integrity: ["sha384", "sha512"],
+    prf: ["prfsha384", "prfsha512"],
+    dh: ["ecp384", "ecp521", "modp3072", "modp4096"],
+  },
+};
+const WEAK_ALIGN_TOKEN = /^(des|3des|blowfish.*|cast128|rc4|null|md5|md5_128|sha1|sha1_160|sha|prfsha1|prfmd5|modp(768|1024|1024s160|1536)|ecp192|ecp224)$/;
+const CIPHER_TOKEN = /^(aes\d*gcm\d*|aes\d+|des|3des|blowfish.*|cast128|rc4|null|camellia.*|chacha20.*)$/;
+const DH_TOKEN = /^(modp\d+.*|ecp\d+|curve25519|curve448|x25519|x448|brainpool.*)$/;
+const PRF_TOKEN = /^prfsha\d+$/;
+const INTEGRITY_TOKEN = /^sha\d+(_\d+)?$/;
+const MLKEM_TOKEN = /^mlkem\d+$/;
+
+// Returns a list of reasons why one parsed proposal does not match an
+// observable proposal profile. An empty list means the proposal is aligned.
+function alignmentIssues(tokens, kind, ruleId, requirePqc) {
+  const profile = ALIGNMENT_PROFILES[ruleId];
   const issues = [];
   if (tokens.includes("default") || tokens.includes("none")) {
     return ["default or none is not allowed"];
   }
+  const allowedCiphers = new Set(profile.ciphers);
+  const allowedDh = new Set(profile.dh);
+  const allowedIntegrity = new Set(profile.integrity);
+  const allowedPrf = new Set(profile.prf);
   for (const t of tokens) {
-    if (CNSA_BAD_TOKEN.test(t)) issues.push(`disallowed keyword ${t}`);
+    if (WEAK_ALIGN_TOKEN.test(t)) { issues.push(`disallowed keyword ${t}`); continue; }
+    if (MLKEM_TOKEN.test(t)) {
+      if (ruleId === "CNSA-001" && t !== "mlkem1024") issues.push(`disallowed keyword ${t}`);
+      continue;
+    }
+    if (CIPHER_TOKEN.test(t)) {
+      if (!allowedCiphers.has(t)) issues.push(`disallowed cipher ${t}`);
+      continue;
+    }
+    if (DH_TOKEN.test(t)) {
+      if (!allowedDh.has(t)) issues.push(`disallowed DH group ${t}`);
+      continue;
+    }
+    if (PRF_TOKEN.test(t)) {
+      if (!allowedPrf.has(t)) issues.push(`disallowed PRF ${t}`);
+      continue;
+    }
+    if (INTEGRITY_TOKEN.test(t)) {
+      if (!allowedIntegrity.has(t)) issues.push(`disallowed integrity ${t}`);
+      continue;
+    }
   }
-  const aead = tokens.includes("aes256gcm16");
-  const cbc = tokens.includes("aes256");
-  if (!aead && !cbc) issues.push("missing AES-256 (aes256gcm16 or aes256)");
-  const hasSha = tokens.includes("sha384") || tokens.includes("sha512");
-  const hasPrf = tokens.includes("prfsha384") || tokens.includes("prfsha512");
-  if (kind === "ike") {
-    if (aead && !hasPrf) issues.push("missing prfsha384 or prfsha512");
-    if (cbc && (!hasSha || !hasPrf)) issues.push("missing SHA-384/SHA-512 integrity and PRF");
-  } else if (cbc && !hasSha) {
-    issues.push("missing SHA-384/SHA-512 integrity");
+  const cipherTokens = tokens.filter((t) => allowedCiphers.has(t));
+  if (cipherTokens.length === 0) {
+    issues.push(`missing allowed cipher (${profile.ciphers.join(", ")})`);
+  } else {
+    const hasAead = cipherTokens.some((t) => /gcm/.test(t));
+    const hasCbc = cipherTokens.some((t) => !/gcm/.test(t));
+    const hasIntegrity = tokens.some((t) => allowedIntegrity.has(t));
+    const hasPrf = tokens.some((t) => allowedPrf.has(t));
+    if (kind === "ike") {
+      if (hasAead && !hasPrf) issues.push(`missing PRF (${profile.prf.join(", ")})`);
+      if (hasCbc && profile.integrity.length > 0 && !hasIntegrity) {
+        issues.push(`missing integrity (${profile.integrity.join(", ")})`);
+      }
+      if (hasCbc && !hasPrf) issues.push(`missing PRF (${profile.prf.join(", ")})`);
+    } else if (hasCbc && profile.integrity.length > 0 && !hasIntegrity) {
+      issues.push(`missing integrity (${profile.integrity.join(", ")})`);
+    }
   }
-  if (!tokens.some((t) => CNSA_ALLOWED_DH.has(t))) issues.push("missing ecp384, modp3072 or modp4096");
-  if (kind === "ike" && !tokens.includes("mlkem1024")) {
+  if (!tokens.some((t) => allowedDh.has(t))) {
+    issues.push(`missing allowed DH group (${profile.dh.join(", ")})`);
+  }
+  if (ruleId === "CNSA-001" && kind === "ike" && requirePqc && !tokens.includes("mlkem1024")) {
     issues.push("missing ML-KEM-1024 (mlkem1024)");
   }
   return issues;
 }
 
-function evaluateStrongSwanRule(rule, model, content, meta) {
+function evaluateProposalProfile(rule, model, content, meta, options = {}) {
+  const profile = ALIGNMENT_PROFILES[rule.id];
+  const requirePqc = rule.id === "CNSA-001" ? Boolean(options.pqc) : false;
+  if (model.connections.length === 0) {
+    return makeFinding(rule, "not_applicable", [], "No connection was found.");
+  }
+  const ev = (line, text) => ({ file: meta.filename ?? null, line: line > 0 ? line : 0, text });
+  const hits = [];
+  let checked = 0;
+  for (const c of model.connections) {
+    if (!c.proposals) {
+      hits.push(ev(c.line, `connection ${c.name}: no explicit proposals (default proposals apply)`));
+    } else {
+      checked++;
+      const issues = [];
+      for (const tokens of c.proposals.proposals) {
+        const bad = alignmentIssues(tokens, "ike", rule.id, requirePqc);
+        if (bad.length > 0) issues.push(`${tokens.join("-") || "(empty)"}: ${bad.join(", ")}`);
+      }
+      if (issues.length > 0) {
+        hits.push(ev(c.proposals.line, `${lineAt(content, c.proposals.line)} (${issues.join("; ")})`));
+      }
+    }
+    for (const child of c.children) {
+      const p = child.espProposals;
+      if (!p) {
+        hits.push(ev(child.line, `child ${child.name}: no explicit esp_proposals (default proposals apply)`));
+        continue;
+      }
+      checked++;
+      const issues = [];
+      for (const tokens of p.proposals) {
+        const bad = alignmentIssues(tokens, "esp", rule.id, requirePqc);
+        if (bad.length > 0) issues.push(`${tokens.join("-") || "(empty)"}: ${bad.join(", ")}`);
+      }
+      if (issues.length > 0) {
+        hits.push(ev(p.line, `${lineAt(content, p.line)} (${issues.join("; ")})`));
+      }
+    }
+  }
+  if (hits.length > 0) {
+    return makeFinding(rule, "fail", hits,
+      `${hits.length} proposal item(s) do not match the ${profile.label} proposal profile.`);
+  }
+  return makeFinding(rule, "pass", [],
+    `${checked} explicit proposal directive(s) match the ${profile.label} proposal profile. Certificate/signature algorithms and runtime negotiation were not inspected.`);
+}
+
+function evaluateStrongSwanRule(rule, model, content, meta, options = {}) {
   const ev = (line, text) => ({ file: meta.filename ?? null, line: line > 0 ? line : 0, text });
   const diagEv = (d) => ev(d.line, `[${d.code}] ${d.message}`);
 
@@ -398,49 +558,57 @@ function evaluateStrongSwanRule(rule, model, content, meta) {
         "All connections have an explicit IKE proposal with an ML-KEM keyword. Keyword presence only; plugin support and negotiation were not verified.");
     }
 
-    case "CNSA-001": {
+    case "ANSSI-001":
+    case "NIST-001":
+    case "BSI-001":
+    case "CNSA-001":
+      return evaluateProposalProfile(rule, model, content, meta, options);
+
+    case "DR-002": {
       if (model.connections.length === 0) {
         return makeFinding(rule, "not_applicable", [], "No connection was found.");
       }
-      const hits = [];
-      let checked = 0;
+      const issues = [];
+      const addIssues = (line, label, tokens, kind) => {
+        const bad = alignmentIssues(tokens, kind, rule.id, false);
+        if (bad.length > 0) {
+          issues.push(ev(line, `${label}: ${tokens.join("-") || "(empty)"} (${bad.join(", ")})`));
+        }
+      };
       for (const c of model.connections) {
+        if (!c.version || c.version.value !== "2") {
+          issues.push(ev(c.version ? c.version.line : c.line,
+            c.version ? `${lineAt(content, c.version.line)} (version must be 2)` : `connection ${c.name}: no explicit version = 2`));
+        }
+        if (c.aggressive) issues.push(ev(c.aggressive.line, `${lineAt(content, c.aggressive.line)} (aggressive must be off)`));
+        for (const side of [c.local, c.remote]) {
+          for (const b of side) {
+            if (b.auth.some((a) => a === "psk" || a.startsWith("psk-"))) {
+              issues.push(ev(b.authLine, `${lineAt(content, b.authLine)} (PSK authentication not allowed)`));
+            }
+          }
+        }
         if (!c.proposals) {
-          hits.push(ev(c.line, `connection ${c.name}: no explicit proposals (default proposals apply)`));
+          issues.push(ev(c.line, `connection ${c.name}: no explicit proposals (default proposals apply)`));
         } else {
-          checked++;
-          const issues = [];
-          for (const tokens of c.proposals.proposals) {
-            const bad = cnsaProposalIssues(tokens, "ike");
-            if (bad.length > 0) issues.push(`${tokens.join("-") || "(empty)"}: ${bad.join(", ")}`);
-          }
-          if (issues.length > 0) {
-            hits.push(ev(c.proposals.line, `${lineAt(content, c.proposals.line)} (${issues.join("; ")})`));
-          }
+          for (const tokens of c.proposals.proposals) addIssues(c.proposals.line, "proposals", tokens, "ike");
         }
         for (const child of c.children) {
-          const p = child.espProposals;
-          if (!p) {
-            hits.push(ev(child.line, `child ${child.name}: no explicit esp_proposals (default proposals apply)`));
+          if (!child.espProposals) {
+            issues.push(ev(child.line, `child ${child.name}: no explicit esp_proposals (default proposals apply)`));
             continue;
           }
-          checked++;
-          const issues = [];
-          for (const tokens of p.proposals) {
-            const bad = cnsaProposalIssues(tokens, "esp");
-            if (bad.length > 0) issues.push(`${tokens.join("-") || "(empty)"}: ${bad.join(", ")}`);
-          }
-          if (issues.length > 0) {
-            hits.push(ev(p.line, `${lineAt(content, p.line)} (${issues.join("; ")})`));
+          for (const tokens of child.espProposals.proposals) {
+            addIssues(child.espProposals.line, "esp_proposals", tokens, "esp");
           }
         }
       }
-      if (hits.length > 0) {
-        return makeFinding(rule, "fail", hits,
-          `${hits.length} proposal item(s) do not match the observable CNSA 2.0 profile.`);
+      if (issues.length > 0) {
+        return makeFinding(rule, "fail", issues,
+          `${issues.length} restricted-diffusion hardening issue(s) were found.`);
       }
       return makeFinding(rule, "pass", [],
-        `${checked} explicit proposal directive(s) match the observable CNSA 2.0 profile. Certificate/signature algorithms and runtime negotiation were not inspected.`);
+        "All connections use version = 2 without PSK or aggressive mode, and explicit proposals match the restricted-diffusion hardening profile.");
     }
 
     default:
@@ -453,8 +621,10 @@ const EVALUATORS = {
   strongswan: evaluateStrongSwanRule,
 };
 
-function normalizeProfile(baselineId) {
-  return Object.prototype.hasOwnProperty.call(BASELINES, baselineId) ? BASELINES[baselineId] : BASELINES[DEFAULT_BASELINE];
+function normalizeReferential(referentialId) {
+  return Object.prototype.hasOwnProperty.call(REFERENTIALS, referentialId)
+    ? REFERENTIALS[referentialId]
+    : REFERENTIALS[DEFAULT_REFERENTIAL];
 }
 
 export function analyze(input, options = {}) {
@@ -463,25 +633,31 @@ export function analyze(input, options = {}) {
     filename: typeof input === "object" && input?.filename ? String(input.filename).split(/[\\/]/).pop() : null,
     fileMode: typeof input === "object" && Number.isInteger(input?.fileMode) ? input.fileMode : null,
   };
-  const requestedBaseline = options.baseline ?? options.profile ?? DEFAULT_BASELINE;
-  const profile = normalizeProfile(requestedBaseline);
-  const profileRequested = requestedBaseline;
+  const requestedReferential = options.referential ?? options.baseline ?? options.profile ?? DEFAULT_REFERENTIAL;
+  const referential = normalizeReferential(requestedReferential);
+  const pqc = options.pqc === undefined ? DEFAULT_OPTIONS.pqc : Boolean(options.pqc);
+  const dr = options.dr === undefined ? DEFAULT_OPTIONS.dr : Boolean(options.dr);
   const formatId = detectFormat(content, meta.filename ?? "");
+  const ruleIdSet = new Set(referential.rules);
+  if (pqc) { ruleIdSet.add("PQ-001"); ruleIdSet.add("PQ-002"); }
+  if (dr) { ruleIdSet.add("DR-001"); ruleIdSet.add("DR-002"); }
+  const activeRules = RULES.filter((r) => ruleIdSet.has(r.id));
 
   const base = {
     scannerVersion: SCANNER_VERSION,
     ruleSetId: RULE_SET.id,
     ruleSetVersion: RULE_SET.version,
     profile: {
-      id: profile.id,
-      version: profile.version,
-      publisher: profile.publisher,
-      title: profile.title,
-      published: profile.published,
-      retrieved: profile.retrieved,
-      requested: profileRequested,
-      fallbackToDefault: profileRequested !== profile.id,
+      id: referential.id,
+      version: referential.version,
+      publisher: referential.publisher,
+      title: referential.title,
+      published: referential.published,
+      retrieved: referential.retrieved,
+      requested: requestedReferential,
+      fallbackToDefault: requestedReferential !== referential.id,
     },
+    options: { pqc, dr },
     limitationNotice: LIMITATION_NOTICE,
   };
 
@@ -491,7 +667,7 @@ export function analyze(input, options = {}) {
       input: { filename: meta.filename, recognizedFormat: null, supported: false },
       analysisStatus: "unsupported",
       findings: [],
-      skippedChecks: RULES.filter((r) => profile.rules.includes(r.id)).map((r) => ({
+      skippedChecks: activeRules.map((r) => ({
         ruleId: r.id, title: r.title, status: "not_applicable", reason: "No supported VPN format was recognized.",
       })),
       parserDiagnostics: [],
@@ -499,10 +675,11 @@ export function analyze(input, options = {}) {
   }
 
   const model = PARSERS[formatId](content);
-  const rules = RULES.filter((r) => profile.rules.includes(r.id) && r.appliesTo === formatId);
+  const baseRulesForFormat = RULES.filter((r) => referential.rules.includes(r.id) && r.appliesTo === formatId);
+  const rules = activeRules.filter((r) => r.appliesTo === formatId);
   const evaluate = EVALUATORS[formatId];
 
-  if (rules.length === 0) {
+  if (baseRulesForFormat.length === 0) {
     return {
       ...base,
       input: {
@@ -515,23 +692,23 @@ export function analyze(input, options = {}) {
       },
       analysisStatus: "unsupported",
       findings: [],
-      skippedChecks: profile.rules.map((id) => ({
-        ruleId: id,
-        title: RULES_BY_ID[id]?.title ?? id,
+      skippedChecks: activeRules.map((r) => ({
+        ruleId: r.id,
+        title: r.title,
         status: "not_applicable",
-        reason: `The selected baseline "${profile.id}" has no rule for the detected format ${model.format}.`,
+        reason: `The selected referential "${referential.id}" has no rule for the detected format ${model.format}.`,
       })),
       parserDiagnostics: model.diagnostics.map((d) => ({
         code: d.code, status: d.status, severity: d.severity, line: d.line,
         message: d.message,
       })),
       meta: {
-        baselineNotApplicable: `The selected baseline "${profile.id}" has no rule for the detected format ${model.format}. No rule was evaluated.`,
+        baselineNotApplicable: `The selected referential "${referential.id}" has no rule for the detected format ${model.format}. No rule was evaluated.`,
       },
     };
   }
 
-  const findings = rules.map((r) => evaluate(r, model, content, meta));
+  const findings = rules.map((r) => evaluate(r, model, content, meta, { pqc, dr }));
 
   const hasInconclusive = findings.some((f) => f.status === "inconclusive") || model.status === "inconclusive";
   const analysisStatus = model.status === "error" ? "error" : hasInconclusive ? "inconclusive" : "completed";

@@ -108,7 +108,8 @@ test("every evaluated rule has a definition with sources and remediation", () =>
   assert.deepEqual(ids, [
     "WG-001", "WG-002", "WG-003", "WG-004", "WG-005", "WG-006", "WG-007",
     "SW-001", "SW-002", "SW-003", "SW-004", "SW-005", "SW-006", "SW-007",
-    "PQ-001", "PQ-002", "CNSA-001",
+    "PQ-001", "PQ-002", "CNSA-001", "ANSSI-001", "NIST-001", "BSI-001",
+    "DR-001", "DR-002",
   ]);
   assert.ok(RULES.every((r) => ["wireguard", "strongswan"].includes(r.appliesTo)));
   for (const r of RULES) {

@@ -5,7 +5,7 @@ risky settings, explains their impact and gives precise remediation. Files are
 processed locally: the CLI reads a local file and the web interface analyzes in
 the browser. Nothing is uploaded or persisted.
 
-Supported formats (v0.3.0):
+Supported formats (v0.4.0):
 
 - WireGuard / wg-quick (`[Interface]`, `[Peer]`)
 - strongSwan `swanctl.conf` (`connections`, `secrets`, `pools`)
@@ -15,8 +15,10 @@ not resolved; they are reported as unsupported or inconclusive.
 
 The scanner also provides:
 
-- selectable baselines (referentials) with `default` as the default baseline;
-- a post-quantum readiness view with rules PQ-001, PQ-002 and CNSA-001;
+- selectable referentials: `default` (project), `anssi`, `nist`, `bsi` and
+  `cnsa2` (NSA CNSA 2.0, strongSwan only);
+- criteria options: PQC (post-quantum readiness, enabled by default) and DR
+  (Diffusion Restreinte hardening, disabled by default);
 - a fail-closed line-order normalizer (`--reorder`);
 - a secure configuration template generator (`--generate`).
 
@@ -32,21 +34,27 @@ Requirements: Node.js 20 or later. No runtime dependencies.
 ```sh
 node src/cli.js path/to/wg0.conf
 node src/cli.js path/to/swanctl.conf --format json
-node src/cli.js path/to/swanctl.conf --baseline strongswan
-node src/cli.js path/to/swanctl.conf --baseline cnsa2
-node src/cli.js --list-baselines
+node src/cli.js path/to/swanctl.conf --referential anssi
+node src/cli.js path/to/swanctl.conf --referential cnsa2
+node src/cli.js path/to/wg0.conf --no-pqc
+node src/cli.js path/to/swanctl.conf --referential bsi --dr
+node src/cli.js --list-referentials
 node src/cli.js --list-templates
-node src/cli.js --generate wireguard-client --baseline pqc
+node src/cli.js --generate wireguard-client --referential nist --dr
 node src/cli.js path/to/wg0.conf --reorder > /tmp/wg0.ordered.conf
 node src/cli.js --help
 ```
 
-Baselines: `default` (WireGuard + strongSwan, includes PQC rules), `wireguard`,
-`strongswan`, `pqc` (post-quantum readiness) and `cnsa2` (observable CNSA 2.0
-IPsec keywords, strongSwan only, project interpretation). `--profile` is
-accepted as an alias of `--baseline`. An unknown baseline falls back to
-`default` and the report records the fallback. A baseline with no rule for the
-detected format yields `unsupported`, not a pass. See `docs/BASELINES.md`.
+Referentials: `default` (project), `anssi`, `nist`, `bsi` and `cnsa2` (NSA
+CNSA 2.0, strongSwan only). `--baseline` and `--profile` are accepted as
+aliases of `--referential`. An unknown referential falls back to `default` and
+the report records the fallback. A referential with no rule for the detected
+format yields `unsupported`, not a pass. See `docs/BASELINES.md`.
+
+Separate options: `--pqc` / `--no-pqc` (default: enabled) adds post-quantum
+readiness rules PQ-001 and PQ-002; `--dr` / `--no-dr` (default: disabled) adds
+Diffusion Restreinte hardening rules DR-001 and DR-002. Option state is
+recorded in the report.
 
 `--reorder` prints the configuration with sections and directives in canonical
 order and refuses ambiguous, malformed, include or inheritance input. It moves
@@ -56,9 +64,9 @@ mode `600`. Do not paste the output into reports or tickets.
 
 `--generate <template>` prints a secure template with `<...>` placeholders only.
 No key or secret is generated. Templates: `wireguard-client`,
-`wireguard-site-to-site`, `strongswan-site-to-site`. The selected baseline
-controls the IKE proposal keywords (hybrid ML-KEM-768 by default, ML-KEM-1024
-for `cnsa2`).
+`wireguard-site-to-site`, `strongswan-site-to-site`. The selected referential
+and PQC/DR options control the proposal keywords (hybrid ML-KEM-768 with PQC,
+ML-KEM-1024 for `cnsa2` with PQC, no ML-KEM with `--no-pqc`).
 
 Exit code `0`: no finding with status `fail`, or reorder/generate/list
 succeeded. `1`: at least one `fail` finding, an analysis error, or `--reorder`
@@ -71,11 +79,12 @@ npm run web
 # open http://127.0.0.1:8787/
 ```
 
-Choose or paste a configuration and select a baseline. Analysis uses the same
-core (`src/core/`) as the CLI. The page also offers `Reorder lines` (canonical
-order, client-side) and a secure template generator. Nothing is uploaded or
-persisted. The server only serves static files and binds to `127.0.0.1` by
-default.
+Choose or paste a configuration, select a referential (ANSSI, NIST, BSI, NSA
+CNSA 2.0 or project default) and enable or disable the PQC and DR criteria.
+Analysis uses the same core (`src/core/`) as the CLI. The page also offers
+`Reorder lines` (canonical order, client-side) and a secure template generator.
+Nothing is uploaded or persisted. The server only serves static files and
+binds to `127.0.0.1` by default.
 
 ### Docker
 
@@ -148,10 +157,11 @@ npm run check
 
 ## Status
 
-Implemented: WireGuard and strongSwan `swanctl.conf` parsing, 17 rules (WG-001
-to WG-007, SW-001 to SW-007, PQ-001, PQ-002, CNSA-001), baselines `default`,
-`wireguard`, `strongswan`, `pqc` and `cnsa2`, line-order normalizer, secure
-template generator, CLI and web interface using the same core, Docker images
-for CLI and web. Not yet implemented: other VPN formats, include resolution,
-section inheritance resolution, automatic file edits/autofixes, key or secret
-generation, server-side analysis, additional profiles.
+Implemented: WireGuard and strongSwan `swanctl.conf` parsing, 22 rules (WG-001
+to WG-007, SW-001 to SW-007, PQ-001, PQ-002, CNSA-001, ANSSI-001, NIST-001,
+BSI-001, DR-001, DR-002), referentials `default`, `anssi`, `nist`, `bsi` and
+`cnsa2`, options PQC and DR, line-order normalizer, secure template generator,
+CLI and web interface using the same core, Docker images for CLI and web. Not
+yet implemented: other VPN formats, include resolution, section inheritance
+resolution, automatic file edits/autofixes, key or secret generation,
+server-side analysis, additional referentials.

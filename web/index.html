@@ -8,150 +8,162 @@
   <link rel="stylesheet" href="/styles.css">
 </head>
 <body>
-  <header class="hero">
-    <div class="hero-inner">
+  <div class="app-shell">
+    <aside class="sidebar">
       <div class="brand">
-        <svg class="brand-logo" viewBox="0 0 64 64" aria-hidden="true">
-          <defs>
-            <linearGradient id="brand-gradient" x1="0" y1="0" x2="1" y2="1">
-              <stop offset="0" stop-color="#5eead4"/>
-              <stop offset="1" stop-color="#38bdf8"/>
-            </linearGradient>
-          </defs>
-          <path d="M32 5 55 13v17c0 14.2-9.5 25.3-23 29C18.5 55.3 9 44.2 9 30V13L32 5Z" fill="rgba(255,255,255,0.08)" stroke="url(#brand-gradient)" stroke-width="3"/>
-          <path d="M21 32.5 28.5 40 44 24" fill="none" stroke="url(#brand-gradient)" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/>
+        <svg class="brand-mark" viewBox="0 0 48 48" aria-hidden="true">
+          <path d="M24 4 42 10v13c0 11-7.4 19.7-18 22.8C13.4 42.7 6 34 6 23V10L24 4Z" fill="currentColor" opacity="0.14"/>
+          <path d="M24 4 42 10v13c0 11-7.4 19.7-18 22.8C13.4 42.7 6 34 6 23V10L24 4Z" fill="none" stroke="currentColor" stroke-width="2.6"/>
+          <path d="M16 24.5 22 30.5 33 18.5" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>
         </svg>
         <div>
-          <p class="eyebrow">Defensive · local-first</p>
-          <h1>VPN Configuration Scanner</h1>
-          <p class="lead">Static analysis for WireGuard and strongSwan <code>swanctl.conf</code> files. Runs in your browser. Nothing is uploaded or stored.</p>
+          <p class="brand-name">VPN Scanner</p>
+          <p class="brand-sub">Local-first static analysis</p>
         </div>
       </div>
-      <ul class="hero-badges" aria-label="Key properties">
-        <li>Local analysis</li>
-        <li>Redacted evidence</li>
-        <li>Versioned baselines</li>
-        <li>Post-quantum readiness</li>
-      </ul>
-    </div>
-  </header>
-
-  <main class="layout">
-    <section class="card" aria-labelledby="input-heading">
-      <div class="card-head">
-        <span class="step" aria-hidden="true">1</span>
-        <div>
-          <h2 id="input-heading">Scan a configuration</h2>
-          <p class="sub">Load or paste a file, choose a baseline, then analyze.</p>
-        </div>
+      <nav class="side-nav" aria-label="Sections">
+        <a href="#scan">Scan</a>
+        <a href="#report-section">Report</a>
+        <a href="#generator">Generator</a>
+        <a href="/docs/BASELINES.md" target="_blank" rel="noopener noreferrer">Referentials docs</a>
+        <a href="/docs/RULES.md" target="_blank" rel="noopener noreferrer">Rules docs</a>
+      </nav>
+      <div class="privacy-card">
+        <p class="privacy-title">Private by design</p>
+        <p>Files are analyzed in your browser. Nothing is uploaded, logged or stored.</p>
       </div>
+    </aside>
 
-      <div class="baseline-panel" id="baseline-panel" data-baseline="default">
-        <div class="baseline-logo-wrap" aria-hidden="true">
-          <svg class="baseline-logo" viewBox="0 0 64 64">
-            <path d="M32 5 55 13v17c0 14.2-9.5 25.3-23 29C18.5 55.3 9 44.2 9 30V13L32 5Z" fill="currentColor" opacity="0.12"/>
-            <path d="M32 5 55 13v17c0 14.2-9.5 25.3-23 29C18.5 55.3 9 44.2 9 30V13L32 5Z" fill="none" stroke="currentColor" stroke-width="3"/>
-            <circle cx="32" cy="29" r="6" fill="none" stroke="currentColor" stroke-width="3"/>
-            <path d="M32 35v12m0-6h6" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round"/>
-          </svg>
+    <main class="content">
+      <header class="page-header">
+        <p class="eyebrow">Defensive · WireGuard · strongSwan</p>
+        <h1>Analyze a VPN configuration</h1>
+        <p class="lead">Choose a referential and optional criteria, then inspect findings with redacted evidence and actionable remediation.</p>
+      </header>
+
+      <section id="scan" class="card" aria-labelledby="scan-heading">
+        <div class="card-head">
+          <h2 id="scan-heading">Configuration</h2>
+          <p class="sub">WireGuard <code>.conf</code> or strongSwan <code>swanctl.conf</code>. Maximum 64 KiB.</p>
         </div>
-        <div class="baseline-main">
-          <label for="baseline-select" class="field-label">Baseline (referential)</label>
-          <select id="baseline-select" class="select"></select>
-          <p id="baseline-title" class="baseline-title"></p>
-          <dl class="baseline-meta">
-            <div><dt>Version</dt><dd id="baseline-version"></dd></div>
-            <div><dt>Publisher</dt><dd id="baseline-publisher"></dd></div>
-            <div><dt>Published</dt><dd id="baseline-published"></dd></div>
-          </dl>
-          <div id="baseline-rules" class="rule-chips" aria-label="Rules in the selected baseline"></div>
-          <details class="baseline-read">
-            <summary>Read this baseline</summary>
-            <p>Baselines are versioned project interpretations of public guidance. A passing scan is not a security or compliance guarantee.</p>
-            <p class="doc-links">
-              <a href="/docs/BASELINES.md" target="_blank" rel="noopener noreferrer">Baseline documentation (Markdown)</a>
-              <span aria-hidden="true">·</span>
-              <a href="/docs/RULES.md" target="_blank" rel="noopener noreferrer">Rule documentation</a>
-            </p>
-          </details>
+
+        <fieldset class="referential-fieldset">
+          <legend class="field-label">Referential</legend>
+          <div id="referential-list" class="referential-grid" role="radiogroup" aria-label="Referential"></div>
+        </fieldset>
+
+        <div id="baseline-panel" class="referential-detail" data-referential="default">
+          <div class="detail-logo" aria-hidden="true">
+            <svg viewBox="0 0 48 48">
+              <path d="M24 4 42 10v13c0 11-7.4 19.7-18 22.8C13.4 42.7 6 34 6 23V10L24 4Z" fill="currentColor" opacity="0.13"/>
+              <path d="M24 4 42 10v13c0 11-7.4 19.7-18 22.8C13.4 42.7 6 34 6 23V10L24 4Z" fill="none" stroke="currentColor" stroke-width="2.6"/>
+              <circle cx="24" cy="21" r="4.6" fill="none" stroke="currentColor" stroke-width="2.6"/>
+              <path d="M24 25.6V36m0-5h5" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round"/>
+            </svg>
+          </div>
+          <div class="detail-main">
+            <p id="baseline-title" class="detail-title"></p>
+            <dl class="detail-meta">
+              <div><dt>Version</dt><dd id="baseline-version"></dd></div>
+              <div><dt>Publisher</dt><dd id="baseline-publisher"></dd></div>
+              <div><dt>Published</dt><dd id="baseline-published"></dd></div>
+            </dl>
+            <div id="baseline-rules" class="rule-chips" aria-label="Rules in the selected referential"></div>
+            <p class="detail-note">A referential is a versioned project interpretation of public guidance. A passing scan is not a security or compliance guarantee.</p>
+          </div>
         </div>
-      </div>
 
-      <div class="row file-row">
-        <div class="grow">
-          <label for="file-input" class="field-label">Configuration file</label>
-          <input id="file-input" type="file" accept=".conf,.wg,text/plain">
+        <div class="options" role="group" aria-labelledby="options-heading">
+          <p id="options-heading" class="field-label">Criteria options</p>
+          <label class="toggle-card" for="pqc-toggle">
+            <input id="pqc-toggle" type="checkbox" checked>
+            <span class="toggle-ui" aria-hidden="true"></span>
+            <span class="toggle-text">
+              <strong>PQC</strong>
+              <small>Post-quantum readiness. Adds PQ-001 (WireGuard preshared key) and PQ-002 (strongSwan ML-KEM proposal keyword).</small>
+            </span>
+          </label>
+          <label class="toggle-card" for="dr-toggle">
+            <input id="dr-toggle" type="checkbox">
+            <span class="toggle-ui" aria-hidden="true"></span>
+            <span class="toggle-text">
+              <strong>DR</strong>
+              <small>Diffusion Restreinte. Adds restricted-diffusion hardening rules DR-001 (WireGuard) and DR-002 (strongSwan).</small>
+            </span>
+          </label>
         </div>
-        <p class="hint">Max 64 KiB. Read locally by your browser.</p>
-      </div>
 
-      <label for="content-input" class="field-label">Or paste the configuration</label>
-      <textarea id="content-input" class="code-area" rows="10" spellcheck="false" placeholder="[Interface]&#10;PrivateKey = ...&#10;..."></textarea>
-
-      <div class="actions">
-        <button id="scan-btn" type="button" class="btn primary">Analyze</button>
-        <button id="reorder-btn" type="button" class="btn">Reorder lines</button>
-        <button id="clear-btn" type="button" class="btn ghost">Clear</button>
-      </div>
-      <p id="error" class="alert error" role="alert" hidden></p>
-
-      <div id="reorder-result" class="output-panel" hidden>
-        <div class="output-head">
-          <h3>Reordered configuration</h3>
-          <button id="copy-reorder-btn" class="btn small" type="button">Copy</button>
+        <div class="row file-row">
+          <div class="grow">
+            <label for="file-input" class="field-label">Configuration file</label>
+            <input id="file-input" type="file" accept=".conf,.wg,text/plain">
+          </div>
+          <p class="hint">Read locally by your browser.</p>
         </div>
-        <p class="notice">This text contains your own configuration values and stays in this browser tab. The input file is not modified.</p>
-        <label for="reorder-output" class="sr-only">Reordered configuration</label>
-        <textarea id="reorder-output" class="code-area" rows="10" readonly spellcheck="false"></textarea>
-        <p id="copy-reorder-status" class="copy-status" aria-live="polite"></p>
-      </div>
-    </section>
 
-    <section id="report-section" class="card" aria-labelledby="report-heading" hidden>
-      <div class="card-head">
-        <span class="step" aria-hidden="true">2</span>
-        <div>
+        <label for="content-input" class="field-label">Or paste the configuration</label>
+        <textarea id="content-input" class="code-area" rows="10" spellcheck="false" placeholder="[Interface]&#10;PrivateKey = ...&#10;..."></textarea>
+
+        <div class="actions">
+          <button id="scan-btn" type="button" class="btn primary">Analyze</button>
+          <button id="reorder-btn" type="button" class="btn">Reorder lines</button>
+          <button id="clear-btn" type="button" class="btn ghost">Clear</button>
+        </div>
+        <p id="error" class="alert error" role="alert" hidden></p>
+
+        <div id="reorder-result" class="output-panel" hidden>
+          <div class="output-head">
+            <h3>Reordered configuration</h3>
+            <button id="copy-reorder-btn" class="btn small" type="button">Copy</button>
+          </div>
+          <p class="notice">This text contains your own configuration values and stays in this browser tab. The input file is not modified.</p>
+          <label for="reorder-output" class="sr-only">Reordered configuration</label>
+          <textarea id="reorder-output" class="code-area" rows="10" readonly spellcheck="false"></textarea>
+          <p id="copy-reorder-status" class="copy-status" aria-live="polite"></p>
+        </div>
+      </section>
+
+      <section id="report-section" class="card" aria-labelledby="report-heading" hidden>
+        <div class="card-head">
           <h2 id="report-heading">Report</h2>
-          <p class="sub">Findings keep their redacted evidence and their limitations.</p>
+          <p class="sub">Findings keep redacted evidence, impact, remediation and limitations.</p>
         </div>
-      </div>
-      <div id="report-meta"></div>
-      <div id="report-summary" class="summary"></div>
-      <div id="report-findings" class="findings"></div>
-      <div id="report-pqc" class="pqc-panel"></div>
-      <div id="report-skipped"></div>
-      <div id="report-limits"></div>
-    </section>
+        <div id="report-meta"></div>
+        <div id="report-summary" class="summary"></div>
+        <div id="report-findings" class="findings"></div>
+        <div id="report-pqc" class="pqc-panel"></div>
+        <div id="report-skipped"></div>
+        <div id="report-limits"></div>
+      </section>
 
-    <section class="card" aria-labelledby="generator-heading">
-      <div class="card-head">
-        <span class="step" aria-hidden="true">3</span>
-        <div>
+      <section id="generator" class="card" aria-labelledby="generator-heading">
+        <div class="card-head">
           <h2 id="generator-heading">Secure template generator</h2>
           <p class="sub">Safe defaults and explicit placeholders. No key or secret is generated or embedded.</p>
         </div>
-      </div>
-      <div class="row">
-        <div class="grow">
-          <label for="template-select" class="field-label">Template</label>
-          <select id="template-select" class="select"></select>
+        <div class="row">
+          <div class="grow">
+            <label for="template-select" class="field-label">Template</label>
+            <select id="template-select" class="select"></select>
+          </div>
         </div>
-      </div>
-      <div class="actions">
-        <button id="generate-btn" type="button" class="btn primary">Generate template</button>
-        <button id="copy-generator-btn" type="button" class="btn">Copy</button>
-      </div>
-      <p id="generator-error" class="alert error" role="alert" hidden></p>
-      <label for="generator-output" class="sr-only">Generated template</label>
-      <textarea id="generator-output" class="code-area" rows="14" readonly spellcheck="false"></textarea>
-      <p id="copy-generator-status" class="copy-status" aria-live="polite"></p>
-      <p class="notice">Replace every &lt;...&gt; placeholder locally, restrict the file to mode 600, then analyze it. The selected baseline controls the proposal keywords (ML-KEM-768 by default, ML-KEM-1024 for cnsa2).</p>
-    </section>
+        <p id="generator-context" class="generator-context"></p>
+        <div class="actions">
+          <button id="generate-btn" type="button" class="btn primary">Generate template</button>
+          <button id="copy-generator-btn" type="button" class="btn">Copy</button>
+        </div>
+        <p id="generator-error" class="alert error" role="alert" hidden></p>
+        <label for="generator-output" class="sr-only">Generated template</label>
+        <textarea id="generator-output" class="code-area" rows="14" readonly spellcheck="false"></textarea>
+        <p id="copy-generator-status" class="copy-status" aria-live="polite"></p>
+        <p class="notice">Replace every &lt;...&gt; placeholder locally, restrict the file to mode 600, then analyze it. Proposal keywords follow the referential and the PQC/DR options.</p>
+      </section>
 
-    <footer class="page-footer">
-      <p>Static analysis is not a security or compliance guarantee. Runtime state, endpoint security, key custody and operational procedures are not inspected.</p>
-    </footer>
-  </main>
+      <footer class="page-footer">
+        <p>Static analysis is not a security or compliance guarantee. Runtime state, endpoint security, key custody and operational procedures are not inspected.</p>
+      </footer>
+    </main>
+  </div>
   <script type="module" src="/app.js"></script>
 </body>
 </html>

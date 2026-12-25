@@ -1,4 +1,4 @@
-# Rules — `vpn-core` 2026.12.3
+# Rules — `vpn-core` 2026.12.4
 
 Statuses: `pass`, `fail`, `warning`, `not_applicable`, `unsupported`, `inconclusive`.
 Absence of `fail` is not a `pass`. An ambiguous or malformed security-relevant
@@ -68,12 +68,31 @@ because strongSwan default ESP proposals include `none` (PFS optional). When
 | PQ-002 | medium | strongswan | warning | No connection has an explicit IKE `proposals` value with an ML-KEM keyword (`mlkem512`, `mlkem768`, `mlkem1024`, optionally with a `keX_` prefix). Missing `proposals` or `default` also match. |
 | CNSA-001 | high | strongswan | fail | A connection has no explicit IKE `proposals`, a child has no explicit `esp_proposals`, or a proposal uses `default`/`none`, a disallowed keyword, or does not combine AES-256 (`aes256gcm16` or `aes256`), SHA-384/SHA-512 (plus `prfsha384`/`prfsha512` for IKE), `ecp384`/`modp3072`/`modp4096`, and (IKE only) `mlkem1024`. |
 
-PQ-001 and PQ-002 are part of the `default`, `wireguard`/`strongswan` and
-`pqc` baselines. CNSA-001 is part of the `cnsa2` baseline only. All three are
+PQ-001 and PQ-002 are added by the **PQC option** (default enabled) to every
+referential. CNSA-001 is part of the `cnsa2` referential only. All three are
 observable-keyword checks. They do not verify the strongSwan version, the
 crypto backend or plugin set, certificate/signature algorithms (ML-DSA-87),
 external post-quantum mechanisms such as Rosenpass, or the negotiated key
 exchange. `cnsa2` is a project interpretation, not a compliance determination.
+
+## Referential alignment and DR hardening (`ANSSI-*`, `NIST-*`, `BSI-*`, `DR-*`)
+
+| ID | Severity | Applies to | Status on match | Check |
+|----|----------|------------|-----------------|-------|
+| ANSSI-001 | high | strongswan | fail | Explicit IKE and ESP proposals must combine AES-256 (`aes256gcm16` or `aes256`), SHA-256/SHA-384/SHA-512 (plus PRF for IKE), and a DH group `ecp256`, `ecp384`, `ecp521`, `modp3072`, `modp4096`, `modp6144` or `modp8192`. |
+| NIST-001 | high | strongswan | fail | Explicit IKE and ESP proposals must combine AES-128/192/256 (GCM or CBC), SHA-256/SHA-384/SHA-512 (plus PRF for IKE), and a DH group `modp2048`, `modp2048s256`, `modp3072`, `modp4096`, `modp6144`, `modp8192`, `ecp256`, `ecp384`, `ecp521`, `curve25519`, `curve448`, `x25519` or `x448`. |
+| BSI-001 | high | strongswan | fail | Explicit IKE and ESP proposals must combine AES-128-GCM or AES-256-GCM only (`aes128gcm16` or `aes256gcm16`), SHA-256/SHA-384/SHA-512 PRF for IKE, and a DH group `ecp256`, `ecp384`, `ecp521`, `modp3072` or `modp4096`. |
+| DR-001 | high | wireguard | fail | With the DR option enabled: a peer has no `PresharedKey`, a full-tunnel peer has no `DNS` on `[Interface]`, or file mode metadata allows group or other access. |
+| DR-002 | high | strongswan | fail | With the DR option enabled: a connection lacks `version = 2`, sets `aggressive = yes` or `auth = psk`, or explicit IKE/ESP proposals do not combine AES-256, SHA-384/SHA-512 (plus PRF for IKE) and DH group `ecp384`, `ecp521`, `modp3072` or `modp4096`. |
+
+ANSSI-001, NIST-001 and BSI-001 are part of the matching referential. DR-001
+and DR-002 are added by the DR option (default disabled). Missing explicit
+proposals, `default` and `none` are reported as not aligned. BSI-001 does not
+map Brainpool curves yet. CNSA-001 requires `mlkem1024` only when the PQC
+option is enabled. All these rules are project interpretations of observable
+keywords. They do not check certificate/signature algorithms, plugin
+availability, runtime negotiation, key custody or operational procedures, and
+they are not compliance results.
 
 ## Fixtures
 

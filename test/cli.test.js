@@ -70,38 +70,53 @@ test("CLI uses only the base name in reports", () => {
   assert.equal(JSON.parse(res.stdout).input.filename, basename(join(FIXTURES, "good.conf")));
 });
 
-test("CLI lists baselines and templates", () => {
-  const baselines = run(["--list-baselines"]);
-  assert.equal(baselines.status, 0);
-  assert.match(baselines.stdout, /default \(2026\.12\.3\)/);
-  assert.match(baselines.stdout, /cnsa2/);
-  assert.match(baselines.stdout, /pqc/);
+test("CLI lists referentials and templates", () => {
+  const referentials = run(["--list-referentials"]);
+  assert.equal(referentials.status, 0);
+  assert.match(referentials.stdout, /default \(2026\.12\.4\)/);
+  for (const id of ["anssi", "nist", "bsi", "cnsa2"]) {
+    assert.match(referentials.stdout, new RegExp(`^${id} `, "m"));
+  }
+  assert.match(referentials.stdout, /PQC option/);
+  assert.match(referentials.stdout, /DR option/);
   const templates = run(["--list-templates"]);
   assert.equal(templates.status, 0);
   assert.match(templates.stdout, /wireguard-client/);
   assert.match(templates.stdout, /strongswan-site-to-site/);
 });
 
-test("CLI selects a baseline with --baseline and --profile", () => {
+test("CLI selects a referential and PQC/DR options", () => {
   const sw = join(ROOT, "fixtures", "strongswan", "cnsa2-aligned.conf");
-  const res = run([sw, "--baseline", "cnsa2", "--format", "json"]);
+  const res = run([sw, "--referential", "cnsa2", "--format", "json"]);
   assert.equal(res.status, 0, res.stderr);
   const report = JSON.parse(res.stdout);
   assert.equal(report.profile.id, "cnsa2");
+  assert.deepEqual(report.options, { pqc: true, dr: false });
   assert.equal(report.findings.find((f) => f.ruleId === "CNSA-001").status, "pass");
-  const alias = run([sw, "--profile", "pqc", "--format", "json"]);
-  assert.equal(JSON.parse(alias.stdout).profile.id, "pqc");
+
+  const alias = run([sw, "--profile", "anssi", "--no-pqc", "--dr", "--format", "json"]);
+  const aliasReport = JSON.parse(alias.stdout);
+  assert.equal(aliasReport.profile.id, "anssi");
+  assert.deepEqual(aliasReport.options, { pqc: false, dr: true });
+  assert.ok(!aliasReport.findings.some((f) => f.ruleId.startsWith("PQ-")));
+  assert.ok(aliasReport.findings.some((f) => f.ruleId === "ANSSI-001"));
+  assert.ok(aliasReport.findings.some((f) => f.ruleId === "DR-002"));
 });
 
 test("CLI --generate prints a template and supports JSON", () => {
-  const res = run(["--generate", "strongswan-site-to-site", "--baseline", "cnsa2", "--format", "json"]);
+  const res = run(["--generate", "strongswan-site-to-site", "--referential", "cnsa2", "--format", "json"]);
   assert.equal(res.status, 0, res.stderr);
   const data = JSON.parse(res.stdout);
   assert.equal(data.template, "strongswan-site-to-site");
-  assert.equal(data.baseline, "cnsa2");
+  assert.equal(data.referential, "cnsa2");
+  assert.deepEqual(data.options, { pqc: true, dr: false });
   assert.match(data.content, /mlkem1024/);
   assert.match(data.content, /<REPLACE_WITH_/);
-  assert.equal(run(["--generate", "wireguard-client", "--baseline", "cnsa2"]).status, 2);
+  assert.equal(run(["--generate", "wireguard-client", "--referential", "cnsa2"]).status, 2);
+  const noPqc = run(["--generate", "strongswan-site-to-site", "--referential", "anssi", "--no-pqc", "--dr"]);
+  assert.equal(noPqc.status, 0, noPqc.stderr);
+  assert.equal(/mlkem/.test(noPqc.stdout), false);
+  assert.match(noPqc.stdout, /DR \(Diffusion Restreinte\)/);
 });
 
 test("CLI --reorder prints canonical config and leaves the input unchanged", () => {

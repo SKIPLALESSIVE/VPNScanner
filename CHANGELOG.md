@@ -1,5 +1,28 @@
 # Changelog
 
+## 0.4.0 — 2026-12-25
+
+- Referentials now name their source: `default` (project, default),
+  `anssi`, `nist`, `bsi` and `cnsa2` (strongSwan only). Added observable
+  alignment rules ANSSI-001, NIST-001 and BSI-001 with sources and limitations.
+  Removed the old `wireguard`, `strongswan` and `pqc` profile names.
+- Moved PQC and DR out of referentials into criteria options: PQC (`--pqc` /
+  `--no-pqc`, default enabled) adds PQ-001/PQ-002 and controls the ML-KEM-1024
+  requirement in CNSA-001; DR (`--dr` / `--no-dr`, default disabled, Diffusion
+  Restreinte) adds DR-001 (WireGuard) and DR-002 (strongSwan). Report records
+  `options`. Unknown referentials still fall back to `default`.
+- CLI: `--referential` (aliases `--baseline`, `--profile`), `--pqc`,
+  `--no-pqc`, `--dr`, `--no-dr`, `--list-referentials`. JSON reports include
+  `options`; text reports show referential and options.
+- Generator: accepts referential plus PQC/DR options; proposal keywords follow
+  them (ML-KEM-768 hybrid by default, ML-KEM-1024 for `cnsa2`, none with
+  `--no-pqc`).
+- Web interface redesigned in a warm, Claude-like layout: sidebar, serif
+  headings, referential cards with logos and source labels, detail panel,
+  PQC and DR switches, generator context.
+- Rule set `vpn-core` 2026.12.4, scanner 0.4.0. Added tests for referentials,
+  alignment rules, DR/PQC options and generator combinations.
+
 ## 0.3.0 — 2026-12-25
 
 - Baselines (referentials): added `--baseline <name>` (alias `--profile`),

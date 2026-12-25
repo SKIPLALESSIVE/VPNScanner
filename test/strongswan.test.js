@@ -158,10 +158,13 @@ test("empty, oversized and non-UTF8 inputs are rejected", () => {
   assert.equal(parseStrongSwan("connections {\n" + "#".repeat(70 * 1024) + "\n}\n").diagnostics[0].code, "TOO_LARGE");
 });
 
-test("strongSwan baseline limits rules to SW and strongSwan PQC rules", () => {
-  const report = analyze({ content: sw("good.conf") }, { profile: "strongswan" });
+test("default referential limits strongSwan rules to SW rules plus enabled PQC rule", () => {
+  const report = analyze({ content: sw("good.conf") }, { referential: "default" });
   assert.ok(report.findings.every((f) => f.ruleId.startsWith("SW-") || f.ruleId === "PQ-002"));
   assert.equal(report.findings.length, 8);
+  const noPqc = analyze({ content: sw("good.conf") }, { referential: "default", pqc: false });
+  assert.ok(noPqc.findings.every((f) => f.ruleId.startsWith("SW-")));
+  assert.equal(noPqc.findings.length, 7);
 });
 
 test("comments, CRLF and quoted values with spaces parse cleanly", () => {
