@@ -195,6 +195,50 @@ export const RULES = [
       { title: "strongSwan - swanctl.conf", url: "https://docs.strongswan.org/docs/latest/swanctl/swanctlConf.html", retrieved: "2026-12-24" },
     ],
   },
+  {
+    id: "PQ-001",
+    title: "Peer lacks post-quantum symmetric mitigation",
+    severity: "medium",
+    appliesTo: "wireguard",
+    condition: "A [Peer] section has no PresharedKey. WireGuard has no hybrid post-quantum key exchange, so PresharedKey is its only static mitigation against traffic recorded before a future quantum computer.",
+    limitations: "Only the presence of PresharedKey is checked. Key length follows the WireGuard 32-byte key format. This rule does not assess endpoint key storage, PQ-capable clients or external post-quantum mechanisms such as Rosenpass.",
+    impact: "Without a preshared key, recorded handshakes and traffic rely only on Curve25519. A future quantum attacker could keep the traffic and decrypt it later.",
+    remediation: "Add PresharedKey = <output of wg genpsk> to every peer on both sides of the tunnel, and plan an external post-quantum mechanism if hybrid PQ key exchange is required.",
+    references: [
+      { title: "WireGuard - Protocol & Cryptography", url: "https://www.wireguard.com/protocol/", retrieved: "2026-12-25" },
+      { title: "WireGuard - Quickstart (wg genpsk)", url: "https://www.wireguard.com/quickstart/", retrieved: "2026-12-25" },
+    ],
+  },
+  {
+    id: "PQ-002",
+    title: "IKE proposals lack post-quantum key exchange",
+    severity: "medium",
+    appliesTo: "strongswan",
+    condition: "No connection has an explicit IKE proposals value that contains an ML-KEM keyword (mlkem512, mlkem768 or mlkem1024), optionally with a keX_ prefix. Missing proposals or the keyword default also match.",
+    limitations: "Only keyword presence in explicit IKE proposals is checked. strongSwan version, crypto plugin and ML-KEM backend availability are not verified. Authentication signature algorithms (ML-DSA or SLH-DSA) and the actually negotiated key exchange are not checked.",
+    impact: "Without a hybrid post-quantum key exchange, an attacker who records IKE and ESP traffic now could decrypt it later with a quantum computer.",
+    remediation: "Use strongSwan 6.0 or later with an ML-KEM capable backend and add an explicit hybrid IKE proposal, for example proposals = aes256gcm16-prfsha384-ecp384-ke1_mlkem768 (or mlkem1024 where a CNSA 2.0 profile is required).",
+    references: [
+      { title: "strongSwan 6.0.0 Release - Support for ML-KEM (FIPS 203)", url: "https://strongswan.org/blog/2024/12/03/strongswan-6.0.0-released.html", retrieved: "2026-12-25" },
+      { title: "strongSwan - Algorithm Proposals (Post-Quantum Key Exchange Methods)", url: "https://docs.strongswan.org/docs/latest/config/proposals.html", retrieved: "2026-12-25" },
+      { title: "FIPS 203 - Module-Lattice-Based Key-Encapsulation Mechanism Standard", url: "https://csrc.nist.gov/pubs/fips/203/final", retrieved: "2026-12-25" },
+    ],
+  },
+  {
+    id: "CNSA-001",
+    title: "IPsec proposals do not match the CNSA 2.0 profile",
+    severity: "high",
+    appliesTo: "strongswan",
+    condition: "A connection has no explicit IKE proposals, a child has no explicit esp_proposals, or an explicit proposal is default or does not combine AES-256 (aes256gcm16 or aes256), SHA-384 or SHA-512 (plus prfsha384 or prfsha512 for IKE), a DH group ecp384, modp3072 or modp4096, and for IKE a ML-KEM-1024 keyword (mlkem1024).",
+    limitations: "Only observable proposal keywords are checked. Certificate and signature algorithms (ML-DSA-87), plugin and backend availability, runtime negotiation, fragmentation and operational controls are not inspected. This is a project interpretation, not a compliance determination.",
+    impact: "A peer can negotiate an algorithm outside the CNSA 2.0 suite, which lowers quantum resistance or cryptographic strength for the tunnel.",
+    remediation: "Set explicit IKE proposals such as aes256gcm16-prfsha384-ecp384-ke1_mlkem1024 and ESP proposals such as aes256gcm16-ecp384, with version = 2 and public-key authentication. Confirm the strongSwan build supports ML-KEM-1024.",
+    references: [
+      { title: "NSA - CNSA 2.0 and Quantum Computing FAQ v2.2 (October 2026)", url: "https://media.defense.gov/2022/Sep/07/2003071836/-1/-1/0/CSI_CNSA_2.0__FAQ_v2.2.PDFA_2.0_FAQ_.PDF", retrieved: "2026-12-25" },
+      { title: "strongSwan - Algorithm Proposals (CNSA 2.0)", url: "https://docs.strongswan.org/docs/latest/config/IKEv2CipherSuites.html", retrieved: "2026-12-25" },
+      { title: "draft-guthrie-cnsa2-ipsec-profile-05 - CNSA Suite 2.0 Profile for IPsec", url: "https://datatracker.ietf.org/doc/draft-guthrie-cnsa2-ipsec-profile", retrieved: "2026-12-25" },
+    ],
+  },
 ];
 
 export const RULES_BY_ID = Object.fromEntries(RULES.map((r) => [r.id, r]));

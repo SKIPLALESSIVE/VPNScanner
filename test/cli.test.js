@@ -1,11 +1,11 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { execFileSync, spawnSync } from "node:child_process";
-import { mkdtempSync, rmSync, copyFileSync, chmodSync, writeFileSync } from "node:fs";
+import { mkdtempSync, rmSync, copyFileSync, chmodSync, writeFileSync, readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, basename } from "node:path";
 import { analyze } from "../src/core/engine.js";
-import { ROOT, FIXTURES, PRIVATE_KEY, PSK } from "./helpers.js";
+import { ROOT, FIXTURES, PRIVATE_KEY, PSK, PUBLIC_KEY } from "./helpers.js";
 
 const CLI = join(ROOT, "src", "cli.js");
 
@@ -68,4 +68,57 @@ test("CLI rejects bad usage with exit code 2", () => {
 test("CLI uses only the base name in reports", () => {
   const res = run([join(FIXTURES, "good.conf"), "--format", "json"]);
   assert.equal(JSON.parse(res.stdout).input.filename, basename(join(FIXTURES, "good.conf")));
+});
+
+test("CLI lists baselines and templates", () => {
+  const baselines = run(["--list-baselines"]);
+  assert.equal(baselines.status, 0);
+  assert.match(baselines.stdout, /default \(2026\.12\.3\)/);
+  assert.match(baselines.stdout, /cnsa2/);
+  assert.match(baselines.stdout, /pqc/);
+  const templates = run(["--list-templates"]);
+  assert.equal(templates.status, 0);
+  assert.match(templates.stdout, /wireguard-client/);
+  assert.match(templates.stdout, /strongswan-site-to-site/);
+});
+
+test("CLI selects a baseline with --baseline and --profile", () => {
+  const sw = join(ROOT, "fixtures", "strongswan", "cnsa2-aligned.conf");
+  const res = run([sw, "--baseline", "cnsa2", "--format", "json"]);
+  assert.equal(res.status, 0, res.stderr);
+  const report = JSON.parse(res.stdout);
+  assert.equal(report.profile.id, "cnsa2");
+  assert.equal(report.findings.find((f) => f.ruleId === "CNSA-001").status, "pass");
+  const alias = run([sw, "--profile", "pqc", "--format", "json"]);
+  assert.equal(JSON.parse(alias.stdout).profile.id, "pqc");
+});
+
+test("CLI --generate prints a template and supports JSON", () => {
+  const res = run(["--generate", "strongswan-site-to-site", "--baseline", "cnsa2", "--format", "json"]);
+  assert.equal(res.status, 0, res.stderr);
+  const data = JSON.parse(res.stdout);
+  assert.equal(data.template, "strongswan-site-to-site");
+  assert.equal(data.baseline, "cnsa2");
+  assert.match(data.content, /mlkem1024/);
+  assert.match(data.content, /<REPLACE_WITH_/);
+  assert.equal(run(["--generate", "wireguard-client", "--baseline", "cnsa2"]).status, 2);
+});
+
+test("CLI --reorder prints canonical config and leaves the input unchanged", () => {
+  const dir = mkdtempSync(join(tmpdir(), "vpnscan-"));
+  try {
+    const file = join(dir, "messy.conf");
+    const messy = `[Peer]\nPublicKey = ${PUBLIC_KEY}\nAllowedIPs = 0.0.0.0/0\n\n[Interface]\nPrivateKey = ${PRIVATE_KEY}\nAddress = 10.0.0.2/32\n`;
+    writeFileSync(file, messy);
+    chmodSync(file, 0o600);
+    const res = run([file, "--reorder"]);
+    assert.equal(res.status, 0, res.stderr);
+    assert.ok(res.stdout.indexOf("[Interface]") < res.stdout.indexOf("[Peer]"));
+    assert.equal(res.stdout.includes(PRIVATE_KEY), true);
+    assert.equal(readFileSync(file, "utf8"), messy);
+    assert.equal(run([join(FIXTURES, "duplicate-directive.conf"), "--reorder"]).status, 1);
+    assert.equal(run([file, "--reorder", "--format", "json"]).status, 2);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
 });

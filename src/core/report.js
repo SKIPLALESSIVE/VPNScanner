@@ -23,9 +23,10 @@ export function formatTextReport(report) {
     out.push("No rule was evaluated.");
   } else {
     const statusW = Math.max(8, ...report.findings.map((f) => f.status.length));
-    out.push(`${pad("RULE", 8)}${pad("STATUS", statusW + 2)}${pad("SEVERITY", 10)}TITLE`);
+    const idW = Math.max(8, ...report.findings.map((f) => f.ruleId.length + 2));
+    out.push(`${pad("RULE", idW)}${pad("STATUS", statusW + 2)}${pad("SEVERITY", 10)}TITLE`);
     for (const f of report.findings) {
-      out.push(`${pad(f.ruleId, 8)}${pad(f.status, statusW + 2)}${pad(f.severity, 10)}${f.title}`);
+      out.push(`${pad(f.ruleId, idW)}${pad(f.status, statusW + 2)}${pad(f.severity, 10)}${f.title}`);
     }
     out.push("");
     for (const f of report.findings) {
@@ -45,11 +46,27 @@ export function formatTextReport(report) {
       out.push("");
     }
   }
+  const pqcFindings = report.findings.filter((f) => /^(PQ-|CNSA-)/.test(f.ruleId));
+  out.push("Post-quantum readiness");
+  if (pqcFindings.length === 0) {
+    out.push("  No PQC or CNSA rule was evaluated for this input and baseline.");
+  } else {
+    for (const f of pqcFindings) {
+      out.push(`  ${f.ruleId}: ${f.status} (severity: ${f.severity}) - ${f.title}`);
+      if (f.detail) out.push(`    ${f.detail}`);
+    }
+  }
+  if (report.meta?.pqcNote) out.push(`  Note: ${report.meta.pqcNote}`);
+  out.push("");
   if (report.skippedChecks.length > 0) {
     out.push("Skipped, unsupported or inconclusive checks");
     for (const s of report.skippedChecks) {
       out.push(`  ${s.ruleId} (${s.status}): ${s.reason}`);
     }
+    out.push("");
+  }
+  if (report.meta?.baselineNotApplicable) {
+    out.push(report.meta.baselineNotApplicable);
     out.push("");
   }
   if (report.meta?.hooksNotExecuted) {

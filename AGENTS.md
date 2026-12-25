@@ -27,7 +27,16 @@ The scanner may inspect:
 - routing, DNS, split tunneling, kill-switch, and traffic-leak risks;
 - file permissions, secret references, logging, and dangerous operational defaults;
 - contradictions, shadowed directives, missing dependencies, and unsupported options;
-- deviations from a named, versioned security baseline.
+- deviations from a named, versioned security baseline;
+- post-quantum readiness: presence of ML-KEM proposal keywords and observable
+  CNSA 2.0 proposal keywords (project interpretation, not a compliance result).
+
+Implemented supporting features:
+
+- selectable, versioned baselines (referentials) with an explicit default
+  baseline recorded in every report;
+- a fail-closed line-order normalizer that only moves whole lines or blocks;
+- a secure configuration template generator that emits placeholders only.
 
 Do not add credential attacks, VPN bypasses, exploitation features, stealth mechanisms, or scanning of third-party infrastructure. Active network checks require a separate, explicit design and must be restricted to systems the user is authorized to test.
 
@@ -46,6 +55,25 @@ Treat every submitted file as sensitive, even if it appears to contain only publ
 
 If a proposed feature weakens these guarantees, stop and document the threat, affected data, alternatives, and required user consent before implementation.
 
+Feature-specific privacy rules:
+
+- The normalizer (`reorderConfig`) works on source text in memory. Its output
+  contains the original values, including secrets. Never place that output in a
+  report, JSON report, log, diagnostic, telemetry, snapshot or error message.
+  The CLI prints it only on explicit `--reorder` to stdout and never modifies
+  the input file. Refusal diagnostics contain codes, line numbers and static
+  messages only.
+- The generator (`generateConfig`) emits `<...>` placeholders and comments only.
+  It must never generate, embed or print real keys, preshared keys, passwords,
+  certificate material or customer values. Key generation stays with the VPN
+  tooling (`wg genkey`, PKI).
+- Generated templates are explicitly incomplete until the user replaces the
+  placeholders. Do not present a template as ready to use or as secure by
+  itself.
+- The web interface provides baseline selection, reordering and template
+  generation entirely client-side. The reordered text stays in the browser tab
+  and is not uploaded, saved or sent anywhere.
+
 ## Architecture rules
 
 - Keep parsing, normalization, rule evaluation, and report generation separate.
@@ -56,7 +84,21 @@ If a proposed feature weakens these guarantees, stop and document the threat, af
 - Resolve includes only when explicitly enabled and confined to an approved root. Prevent path traversal, symlink escape, recursive inclusion, and unbounded expansion.
 - Apply strict limits to file size, nesting, recursion, decompression, token count, and analysis time.
 - Keep detection rules data-driven where practical, but do not use an unrestricted expression language or dynamic code loading.
-- Every finding must have a stable identifier and every report must record the scanner version, rule-set version, selected profile, and analysis status.
+- Every finding must have a stable identifier and every report must record the scanner version, rule-set version, selected baseline, and analysis status.
+- Baselines live in one registry (`BASELINES` in `src/core/version.js`) with an
+  explicit default (`default`). Every baseline records version, publisher,
+  title, publication date, retrieval date, rule set and rule list. Unknown
+  names fall back to the default and record the fallback. A baseline with no
+  rule for the detected format yields `unsupported`, not a pass.
+- The normalizer must only move whole lines or blocks. It must preserve values,
+  comments and formatting as far as possible, be idempotent, and refuse input
+  that the parser reports as malformed, duplicated, ambiguous, inherited or
+  including files. It must never edit the input file in place.
+- The generator must build templates from the same baseline registry
+  (proposal keywords depend on the selected baseline) and reject unknown
+  templates, unknown baselines and baselines that do not apply to a template.
+- Do not implement custom cryptographic primitives or key generation in the
+  scanner.
 
 ## Findings model
 
@@ -72,11 +114,25 @@ Each rule must define:
 
 Use the statuses `pass`, `fail`, `warning`, `not_applicable`, `unsupported`, and `inconclusive`. Absence of a `fail` is not automatically a `pass`. Severity must reflect technical impact and exposure, not marketing urgency.
 
+Current rule groups: WireGuard (`WG-001` to `WG-007`), strongSwan (`SW-001`
+to `SW-007`), post-quantum readiness (`PQ-001` for WireGuard preshared key,
+`PQ-002` for strongSwan ML-KEM proposal keyword) and CNSA 2.0 observable
+proposal alignment (`CNSA-001`, `cnsa2` baseline only). PQC and CNSA rules
+check observable keywords only: they must state that version, crypto backend,
+certificate/signature algorithms, external post-quantum mechanisms and the
+negotiated key exchange were not verified.
+
 Autofixes are opt-in. Show a diff before applying one, preserve comments and formatting where possible, create a backup, and never modify private keys or credentials. If a safe mechanical fix cannot be guaranteed, provide guidance only.
 
 ## Baselines and compliance profiles
 
 Security and regulatory profiles must be versioned and traceable to primary sources. Record the publisher, document title, revision, publication date, applicable product versions, and retrieval date.
+
+Implemented baselines: `default` (both formats, includes PQC rules),
+`wireguard`, `strongswan`, `pqc` (post-quantum readiness) and `cnsa2`
+(observable CNSA 2.0 IPsec keywords for strongSwan only). The `cnsa2` baseline
+is a project interpretation of public NSA and strongSwan material; it must
+never be described as a CNSA 2.0 certification or a compliance result.
 
 Differentiate clearly between:
 
@@ -96,10 +152,10 @@ For every functional change:
 
 1. Define the expected behavior and threat or failure case.
 2. Add or update sanitized fixtures.
-3. Implement the parser or rule change in the shared core.
+3. Implement the parser, rule, baseline, normalizer or generator change in the shared core.
 4. Add unit and regression tests, including malformed and adversarial inputs.
 5. Verify CLI and web results remain equivalent when both exist.
-6. Update rule documentation and version metadata.
+6. Update rule documentation, baseline documentation and version metadata.
 7. Run formatting, linting, tests, dependency checks, and a release build.
 
 Do not weaken a security check merely to make a test pass. If expected behavior changes, explain why in the test and changelog.
@@ -113,6 +169,15 @@ Do not weaken a security check merely to make a test pass. If expected behavior 
 - Test that logs, reports, analytics payloads, and exceptions do not contain fixture secrets.
 - Test rule behavior against every supported product/version combination claimed in documentation.
 - A new rule is incomplete without at least one true-positive and one true-negative fixture.
+- Test every baseline: default selection, rule filtering per format, unsupported
+  format/baseline combinations, unknown-name fallback, and PQC/CNSA fixtures.
+- Test the normalizer for canonical order, comment and value preservation,
+  idempotence, analysis parity before/after, and refusal of malformed,
+  duplicated, include and inheritance input. Diagnostics must never contain
+  fixture secrets, even when the normalized content does.
+- Test the generator for placeholder-only output, baseline-dependent proposal
+  keywords, template/baseline validation, and scanning the template after
+  placeholders are replaced with fixture values.
 
 ## Dependencies and supply chain
 

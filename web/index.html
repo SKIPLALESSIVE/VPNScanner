@@ -15,24 +15,52 @@
     <section aria-labelledby="input-heading">
       <h2 id="input-heading">Input</h2>
       <div class="row">
-        <label for="file-input">Choose a WireGuard <code>.conf</code> file:</label>
+        <label for="file-input">Choose a configuration file:</label>
         <input id="file-input" type="file" accept=".conf,.wg,text/plain">
+      </div>
+      <div class="row">
+        <label for="baseline-select">Baseline (referential):</label>
+        <select id="baseline-select"></select>
       </div>
       <label for="content-input">Or paste the configuration:</label>
       <textarea id="content-input" rows="10" spellcheck="false" placeholder="[Interface]&#10;PrivateKey = ...&#10;..."></textarea>
       <div class="row">
         <button id="scan-btn" type="button">Analyze</button>
+        <button id="reorder-btn" type="button" class="secondary">Reorder lines</button>
         <button id="clear-btn" type="button" class="secondary">Clear</button>
       </div>
       <p id="error" class="error" role="alert" hidden></p>
+      <div id="reorder-result" hidden>
+        <h3>Reordered configuration</h3>
+        <p class="notice">This text contains your own configuration values and stays in this browser tab. The input file is not modified.</p>
+        <label for="reorder-output">Canonical order (sections and directives):</label>
+        <textarea id="reorder-output" rows="10" readonly spellcheck="false"></textarea>
+      </div>
     </section>
 
     <section aria-labelledby="report-heading" hidden id="report-section">
       <h2 id="report-heading">Report</h2>
       <div id="report-meta"></div>
       <div id="report-findings"></div>
+      <div id="report-pqc"></div>
       <div id="report-skipped"></div>
       <div id="report-limits"></div>
+    </section>
+
+    <section aria-labelledby="generator-heading">
+      <h2 id="generator-heading">Secure template generator</h2>
+      <p class="lead">Generates a configuration template with safe defaults and explicit placeholders. No key or secret is generated or embedded.</p>
+      <div class="row">
+        <label for="template-select">Template:</label>
+        <select id="template-select"></select>
+      </div>
+      <div class="row">
+        <button id="generate-btn" type="button">Generate template</button>
+      </div>
+      <p id="generator-error" class="error" role="alert" hidden></p>
+      <label for="generator-output">Generated template:</label>
+      <textarea id="generator-output" rows="14" readonly spellcheck="false"></textarea>
+      <p class="notice">Replace every &lt;...&gt; placeholder locally, restrict the file to mode 600, then analyze it. The selected baseline controls the proposal keywords (ML-KEM-768 by default, ML-KEM-1024 for cnsa2).</p>
     </section>
   </main>
   <script type="module" src="/app.js"></script>

@@ -1,5 +1,36 @@
 # Changelog
 
+## 0.3.0 — 2026-12-25
+
+- Baselines (referentials): added `--baseline <name>` (alias `--profile`),
+  `--list-baselines`, baseline selector in the web interface, and
+  `BASELINES` in the core. The default baseline is `default`. New baselines:
+  `pqc` (post-quantum readiness) and `cnsa2` (observable CNSA 2.0 IPsec
+  keywords, strongSwan only, project interpretation). A baseline with no rule
+  for the detected format yields `unsupported`, not a pass.
+- PQC rules: PQ-001 (WireGuard peer without PresharedKey), PQ-002 (strongSwan
+  IKE proposals without ML-KEM keyword), CNSA-001 (observable CNSA 2.0 proposal
+  alignment, `cnsa2` baseline). Text and web reports add a post-quantum
+  readiness section. Rule set `vpn-core` 2026.12.3, scanner 0.3.0.
+- Added fail-closed line-order normalizer (`src/core/normalize.js`,
+  `reorderConfig`): reorders WireGuard sections/directives and strongSwan
+  top-level sections, entries and blocks. It moves whole lines only, keeps
+  comments and values unchanged, refuses ambiguous, malformed, include or
+  inheritance input, and is idempotent. CLI: `--reorder` prints the result to
+  stdout and never modifies the input file. The output contains original
+  values and is never part of a report or diagnostic.
+- Added secure configuration generator (`src/core/generator.js`,
+  `generateConfig`) with templates `wireguard-client`,
+  `wireguard-site-to-site` and `strongswan-site-to-site`. Templates contain
+  `<...>` placeholders only, no key or secret is generated. The selected
+  baseline controls the IKE proposal keywords (ML-KEM-768 by default,
+  ML-KEM-1024 for `cnsa2`). CLI: `--generate <template>`,
+  `--list-templates`; web interface adds a generator section.
+- Added fixtures `fixtures/strongswan/pqc-hybrid.conf` and
+  `fixtures/strongswan/cnsa2-aligned.conf`, and tests for baselines, PQC rules,
+  normalizer, generator and new CLI options.
+- Updated `AGENTS.md`, `README.md`, `docs/RULES.md`, `docs/BASELINES.md`.
+
 ## Unreleased
 
 - Added `examples/`: synthetic, commented example configurations for WireGuard

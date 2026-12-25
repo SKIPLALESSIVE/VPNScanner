@@ -1,4 +1,4 @@
-# Rules — `vpn-core` 2026.12.2
+# Rules — `vpn-core` 2026.12.3
 
 Statuses: `pass`, `fail`, `warning`, `not_applicable`, `unsupported`, `inconclusive`.
 Absence of `fail` is not a `pass`. An ambiguous or malformed security-relevant
@@ -60,6 +60,21 @@ because strongSwan default ESP proposals include `none` (PFS optional). When
 `esp_proposals` is absent, strongSwan default proposals apply and SW-002 is
 `not_applicable`.
 
+## Post-quantum and CNSA 2.0 (`PQ-*`, `CNSA-*`)
+
+| ID | Severity | Applies to | Status on match | Check |
+|----|----------|------------|-----------------|-------|
+| PQ-001 | medium | wireguard | warning | A `[Peer]` has no `PresharedKey`. WireGuard has no hybrid post-quantum key exchange; `PresharedKey` is its only static symmetric mitigation. |
+| PQ-002 | medium | strongswan | warning | No connection has an explicit IKE `proposals` value with an ML-KEM keyword (`mlkem512`, `mlkem768`, `mlkem1024`, optionally with a `keX_` prefix). Missing `proposals` or `default` also match. |
+| CNSA-001 | high | strongswan | fail | A connection has no explicit IKE `proposals`, a child has no explicit `esp_proposals`, or a proposal uses `default`/`none`, a disallowed keyword, or does not combine AES-256 (`aes256gcm16` or `aes256`), SHA-384/SHA-512 (plus `prfsha384`/`prfsha512` for IKE), `ecp384`/`modp3072`/`modp4096`, and (IKE only) `mlkem1024`. |
+
+PQ-001 and PQ-002 are part of the `default`, `wireguard`/`strongswan` and
+`pqc` baselines. CNSA-001 is part of the `cnsa2` baseline only. All three are
+observable-keyword checks. They do not verify the strongSwan version, the
+crypto backend or plugin set, certificate/signature algorithms (ML-DSA-87),
+external post-quantum mechanisms such as Rosenpass, or the negotiated key
+exchange. `cnsa2` is a project interpretation, not a compliance determination.
+
 ## Fixtures
 
 WireGuard (`fixtures/wireguard/`):
@@ -75,6 +90,9 @@ WireGuard (`fixtures/wireguard/`):
 | `peer-missing-allowedips.conf` | WG-007 true positive. |
 | `truncated.conf` | Interface-only input; peer rules `not_applicable`. |
 
+For PQ-001, `good.conf` is the true negative (pass) and
+`split-tunnel-no-psk.conf` is the true positive (warning).
+
 strongSwan (`fixtures/strongswan/`):
 
 | File | Purpose |
@@ -87,6 +105,8 @@ strongSwan (`fixtures/strongswan/`):
 | `inheritance.conf` | SW-006 true positive (unresolved inheritance). |
 | `includes.conf` | SW-007 true positive (unknown setting, include). |
 | `unterminated.conf` | Parser error, fail closed. |
+| `pqc-hybrid.conf` | PQ-002 true negative (hybrid `ke1_mlkem768`); CNSA-001 true positive under `cnsa2` (needs `mlkem1024`). |
+| `cnsa2-aligned.conf` | True negative for CNSA-001 and PQ-002 under `cnsa2`. |
 
 All fixtures use synthetic placeholder keys and secrets. Never add real keys,
 secrets or customer configurations.

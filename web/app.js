@@ -1,18 +1,44 @@
-import { analyze } from "/src/core/index.js";
+import {
+  analyze, BASELINES, DEFAULT_BASELINE, generateConfig, TEMPLATES, reorderConfig,
+} from "/src/core/index.js";
 
 const fileInput = document.getElementById("file-input");
 const contentInput = document.getElementById("content-input");
+const baselineSelect = document.getElementById("baseline-select");
 const scanBtn = document.getElementById("scan-btn");
+const reorderBtn = document.getElementById("reorder-btn");
 const clearBtn = document.getElementById("clear-btn");
 const errorEl = document.getElementById("error");
+const reorderResult = document.getElementById("reorder-result");
+const reorderOutput = document.getElementById("reorder-output");
 const reportSection = document.getElementById("report-section");
 const metaEl = document.getElementById("report-meta");
 const findingsEl = document.getElementById("report-findings");
+const pqcEl = document.getElementById("report-pqc");
 const skippedEl = document.getElementById("report-skipped");
 const limitsEl = document.getElementById("report-limits");
+const templateSelect = document.getElementById("template-select");
+const generateBtn = document.getElementById("generate-btn");
+const generatorError = document.getElementById("generator-error");
+const generatorOutput = document.getElementById("generator-output");
 
 const MAX_BYTES = 64 * 1024;
 let loadedFilename = null;
+
+for (const b of Object.values(BASELINES)) {
+  const opt = document.createElement("option");
+  opt.value = b.id;
+  opt.textContent = `${b.id} (${b.version}) - ${b.title}`;
+  baselineSelect.append(opt);
+}
+baselineSelect.value = DEFAULT_BASELINE;
+
+for (const t of TEMPLATES) {
+  const opt = document.createElement("option");
+  opt.value = t.id;
+  opt.textContent = `${t.id} - ${t.label}`;
+  templateSelect.append(opt);
+}
 
 function el(tag, attrs = {}, text) {
   const node = document.createElement(tag);
@@ -34,6 +60,7 @@ function clearReport() {
   reportSection.hidden = true;
   metaEl.replaceChildren();
   findingsEl.replaceChildren();
+  pqcEl.replaceChildren();
   skippedEl.replaceChildren();
   limitsEl.replaceChildren();
 }
@@ -53,9 +80,51 @@ fileInput.addEventListener("change", async () => {
 clearBtn.addEventListener("click", () => {
   fileInput.value = "";
   contentInput.value = "";
+  reorderOutput.value = "";
+  reorderResult.hidden = true;
   loadedFilename = null;
   errorEl.hidden = true;
   clearReport();
+});
+
+reorderBtn.addEventListener("click", () => {
+  const content = contentInput.value;
+  if (!content.trim()) {
+    showError("Provide a configuration file or paste configuration text.");
+    return;
+  }
+  errorEl.hidden = true;
+  reorderResult.hidden = true;
+  reorderOutput.value = "";
+  try {
+    const result = reorderConfig({ content, filename: loadedFilename });
+    if (!result.ok) {
+      const details = result.diagnostics.map((d) => d.message).join(" ");
+      showError(`Reorder refused (${result.status}). ${details}`);
+      return;
+    }
+    reorderOutput.value = result.content;
+    reorderResult.hidden = false;
+  } catch {
+    showError("The reorder failed. The input may be malformed.");
+  }
+});
+
+generateBtn.addEventListener("click", () => {
+  generatorError.hidden = true;
+  generatorOutput.value = "";
+  try {
+    const result = generateConfig(templateSelect.value, { baseline: baselineSelect.value });
+    if (!result.ok) {
+      generatorError.textContent = result.error;
+      generatorError.hidden = false;
+      return;
+    }
+    generatorOutput.value = result.content;
+  } catch {
+    generatorError.textContent = "The template could not be generated.";
+    generatorError.hidden = false;
+  }
 });
 
 scanBtn.addEventListener("click", () => {
@@ -66,7 +135,7 @@ scanBtn.addEventListener("click", () => {
   }
   errorEl.hidden = true;
   try {
-    const report = analyze({ content, filename: loadedFilename });
+    const report = analyze({ content, filename: loadedFilename }, { baseline: baselineSelect.value });
     renderReport(report);
   } catch {
     clearReport();
@@ -77,6 +146,7 @@ scanBtn.addEventListener("click", () => {
 function renderReport(report) {
   metaEl.replaceChildren();
   findingsEl.replaceChildren();
+  pqcEl.replaceChildren();
   skippedEl.replaceChildren();
   limitsEl.replaceChildren();
 
@@ -84,13 +154,13 @@ function renderReport(report) {
   const addRow = (k, v) => { dl.append(el("dt", {}, k), el("dd", {}, v)); };
   addRow("Scanner version", report.scannerVersion);
   addRow("Rule set", `${report.ruleSetId} ${report.ruleSetVersion}`);
-  addRow("Profile", `${report.profile.id} (${report.profile.version}) - ${report.profile.title}`);
+  addRow("Baseline (referential)", `${report.profile.id} (${report.profile.version}) - ${report.profile.title}`);
   addRow("Recognized format", report.input.recognizedFormat ?? "none (unsupported)");
   addRow("Analysis status", report.analysisStatus);
   metaEl.append(dl);
 
-  if (report.profile.fallbackToDefault && report.profile.requested !== "default") {
-    metaEl.append(el("p", { class: "error" }, `Requested profile "${report.profile.requested}" is not available. The default profile was used.`));
+  if (report.profile.fallbackToDefault && report.profile.requested !== DEFAULT_BASELINE) {
+    metaEl.append(el("p", { class: "error" }, `Requested baseline "${report.profile.requested}" is not available. The default baseline was used.`));
   }
 
   metaEl.append(el("h3", {}, "Findings"));
@@ -133,6 +203,21 @@ function renderReport(report) {
     findingsEl.append(card);
   }
 
+  const pqcFindings = report.findings.filter((f) => /^(PQ-|CNSA-)/.test(f.ruleId));
+  pqcEl.append(el("h3", {}, "Post-quantum readiness"));
+  if (pqcFindings.length === 0) {
+    pqcEl.append(el("p", {}, "No PQC or CNSA rule was evaluated for this input and baseline."));
+  } else {
+    const ul = el("ul", { class: "pqc-summary" });
+    for (const f of pqcFindings) {
+      ul.append(el("li", {}, `${f.ruleId} (${f.status}, severity: ${f.severity}): ${f.detail}`));
+    }
+    pqcEl.append(ul);
+  }
+  if (report.meta?.pqcNote) {
+    pqcEl.append(el("p", { class: "notice" }, report.meta.pqcNote));
+  }
+
   if (report.skippedChecks.length > 0) {
     skippedEl.append(el("h3", {}, "Skipped, unsupported or inconclusive checks"));
     const ul = el("ul");
@@ -147,6 +232,9 @@ function renderReport(report) {
   }
   if (report.meta?.includesNotResolved) {
     limitsEl.append(el("p", {}, report.meta.includesNotResolved));
+  }
+  if (report.meta?.baselineNotApplicable) {
+    limitsEl.append(el("p", { class: "notice" }, report.meta.baselineNotApplicable));
   }
   limitsEl.append(el("h3", {}, "Limitations"), el("p", { class: "notice" }, report.limitationNotice));
   reportSection.hidden = false;

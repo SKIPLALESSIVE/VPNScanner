@@ -3,7 +3,7 @@ import { parseStrongSwan, WEAK_ALGORITHMS, DH_GROUPS } from "./parser-strongswan
 import { RULES, RULES_BY_ID } from "./rules.js";
 import { redactDirectiveLine } from "./redact.js";
 import {
-  LIMITATION_NOTICE, PROFILES, RULE_SET, SCANNER_VERSION, FORMATS,
+  BASELINES, DEFAULT_BASELINE, LIMITATION_NOTICE, RULE_SET, SCANNER_VERSION, FORMATS,
 } from "./version.js";
 
 const PARSERS = {
@@ -153,6 +153,20 @@ function evaluateWireGuardRule(rule, model, content, meta) {
       return makeFinding(rule, "pass", [], "All peers have a valid PublicKey and AllowedIPs.");
     }
 
+    case "PQ-001": {
+      if (model.peers.length === 0) {
+        return makeFinding(rule, "not_applicable", [], "No [Peer] section was found.");
+      }
+      const missing = model.peers.filter((p) => !p.presharedKey.present);
+      if (missing.length > 0) {
+        const evidence = missing.map((p) => ev(p.sectionLine, "[Peer] has no PresharedKey (symmetric post-quantum mitigation)"));
+        return makeFinding(rule, "warning", evidence,
+          `${missing.length} of ${model.peers.length} peer(s) have no PresharedKey. WireGuard has no hybrid post-quantum key exchange.`);
+      }
+      return makeFinding(rule, "pass", [],
+        "All peers have a PresharedKey. This adds symmetric post-quantum protection, but WireGuard has no hybrid post-quantum key exchange.");
+    }
+
     default:
       return makeFinding(rule, "not_applicable", [], "No evaluator is defined for this rule.");
   }
@@ -168,6 +182,38 @@ function proposalHasPfs(tokens) {
   if (tokens.includes("default")) return false;
   if (tokens.includes("none")) return false;
   return tokens.some((t) => DH_GROUPS.has(t));
+}
+
+const PQ_KEX = new Set(["mlkem512", "mlkem768", "mlkem1024"]);
+const CNSA_ALLOWED_DH = new Set(["ecp384", "modp3072", "modp4096"]);
+const CNSA_BAD_TOKEN = /^(des|3des|blowfish.*|cast128|rc4|null|md5|md5_128|sha1|sha1_160|sha|modp(768|1024|1024s160|1536|2048|2048s224|2048s256)|ecp(192|224|256|521)|curve25519|curve448|x25519|x448|mlkem512|mlkem768|aes128|aes192|camellia.*|chacha20poly1305.*|aes(128|192)gcm\d*)$/;
+
+// Returns a list of reasons why one parsed proposal does not match the
+// observable CNSA 2.0 profile. An empty list means the proposal is aligned.
+function cnsaProposalIssues(tokens, kind) {
+  const issues = [];
+  if (tokens.includes("default") || tokens.includes("none")) {
+    return ["default or none is not allowed"];
+  }
+  for (const t of tokens) {
+    if (CNSA_BAD_TOKEN.test(t)) issues.push(`disallowed keyword ${t}`);
+  }
+  const aead = tokens.includes("aes256gcm16");
+  const cbc = tokens.includes("aes256");
+  if (!aead && !cbc) issues.push("missing AES-256 (aes256gcm16 or aes256)");
+  const hasSha = tokens.includes("sha384") || tokens.includes("sha512");
+  const hasPrf = tokens.includes("prfsha384") || tokens.includes("prfsha512");
+  if (kind === "ike") {
+    if (aead && !hasPrf) issues.push("missing prfsha384 or prfsha512");
+    if (cbc && (!hasSha || !hasPrf)) issues.push("missing SHA-384/SHA-512 integrity and PRF");
+  } else if (cbc && !hasSha) {
+    issues.push("missing SHA-384/SHA-512 integrity");
+  }
+  if (!tokens.some((t) => CNSA_ALLOWED_DH.has(t))) issues.push("missing ecp384, modp3072 or modp4096");
+  if (kind === "ike" && !tokens.includes("mlkem1024")) {
+    issues.push("missing ML-KEM-1024 (mlkem1024)");
+  }
+  return issues;
 }
 
 function evaluateStrongSwanRule(rule, model, content, meta) {
@@ -333,6 +379,70 @@ function evaluateStrongSwanRule(rule, model, content, meta) {
       return makeFinding(rule, "unsupported", evidence, `${parts.join(" and ")} were not evaluated.`);
     }
 
+    case "PQ-002": {
+      if (model.connections.length === 0) {
+        return makeFinding(rule, "not_applicable", [], "No connection was found.");
+      }
+      const missing = [];
+      for (const c of model.connections) {
+        const p = c.proposals;
+        const hasPq = p && p.proposals.some((tokens) => tokens.some((t) => PQ_KEX.has(t)));
+        if (!hasPq) missing.push({ line: p ? p.line : c.line, label: p ? lineAt(content, p.line) : "(no explicit proposals)" });
+      }
+      if (missing.length > 0) {
+        const evidence = missing.map((m) => ev(m.line, `${m.label} (no ML-KEM keyword)`));
+        return makeFinding(rule, "warning", evidence,
+          `${missing.length} of ${model.connections.length} connection(s) lack an explicit IKE proposal with ML-KEM.`);
+      }
+      return makeFinding(rule, "pass", [],
+        "All connections have an explicit IKE proposal with an ML-KEM keyword. Keyword presence only; plugin support and negotiation were not verified.");
+    }
+
+    case "CNSA-001": {
+      if (model.connections.length === 0) {
+        return makeFinding(rule, "not_applicable", [], "No connection was found.");
+      }
+      const hits = [];
+      let checked = 0;
+      for (const c of model.connections) {
+        if (!c.proposals) {
+          hits.push(ev(c.line, `connection ${c.name}: no explicit proposals (default proposals apply)`));
+        } else {
+          checked++;
+          const issues = [];
+          for (const tokens of c.proposals.proposals) {
+            const bad = cnsaProposalIssues(tokens, "ike");
+            if (bad.length > 0) issues.push(`${tokens.join("-") || "(empty)"}: ${bad.join(", ")}`);
+          }
+          if (issues.length > 0) {
+            hits.push(ev(c.proposals.line, `${lineAt(content, c.proposals.line)} (${issues.join("; ")})`));
+          }
+        }
+        for (const child of c.children) {
+          const p = child.espProposals;
+          if (!p) {
+            hits.push(ev(child.line, `child ${child.name}: no explicit esp_proposals (default proposals apply)`));
+            continue;
+          }
+          checked++;
+          const issues = [];
+          for (const tokens of p.proposals) {
+            const bad = cnsaProposalIssues(tokens, "esp");
+            if (bad.length > 0) issues.push(`${tokens.join("-") || "(empty)"}: ${bad.join(", ")}`);
+          }
+          if (issues.length > 0) {
+            hits.push(ev(p.line, `${lineAt(content, p.line)} (${issues.join("; ")})`));
+          }
+        }
+      }
+      if (hits.length > 0) {
+        return makeFinding(rule, "fail", hits,
+          `${hits.length} proposal item(s) do not match the observable CNSA 2.0 profile.`);
+      }
+      return makeFinding(rule, "pass", [],
+        `${checked} explicit proposal directive(s) match the observable CNSA 2.0 profile. Certificate/signature algorithms and runtime negotiation were not inspected.`);
+    }
+
     default:
       return makeFinding(rule, "not_applicable", [], "No evaluator is defined for this rule.");
   }
@@ -343,8 +453,8 @@ const EVALUATORS = {
   strongswan: evaluateStrongSwanRule,
 };
 
-function normalizeProfile(profileId) {
-  return PROFILES[profileId] ?? PROFILES.default;
+function normalizeProfile(baselineId) {
+  return Object.prototype.hasOwnProperty.call(BASELINES, baselineId) ? BASELINES[baselineId] : BASELINES[DEFAULT_BASELINE];
 }
 
 export function analyze(input, options = {}) {
@@ -353,8 +463,9 @@ export function analyze(input, options = {}) {
     filename: typeof input === "object" && input?.filename ? String(input.filename).split(/[\\/]/).pop() : null,
     fileMode: typeof input === "object" && Number.isInteger(input?.fileMode) ? input.fileMode : null,
   };
-  const profile = normalizeProfile(options.profile);
-  const profileRequested = options.profile ?? "default";
+  const requestedBaseline = options.baseline ?? options.profile ?? DEFAULT_BASELINE;
+  const profile = normalizeProfile(requestedBaseline);
+  const profileRequested = requestedBaseline;
   const formatId = detectFormat(content, meta.filename ?? "");
 
   const base = {
@@ -390,6 +501,36 @@ export function analyze(input, options = {}) {
   const model = PARSERS[formatId](content);
   const rules = RULES.filter((r) => profile.rules.includes(r.id) && r.appliesTo === formatId);
   const evaluate = EVALUATORS[formatId];
+
+  if (rules.length === 0) {
+    return {
+      ...base,
+      input: {
+        filename: meta.filename,
+        recognizedFormat: model.format,
+        formatLabel: FORMATS[model.format].label,
+        parserVersion: model.parserVersion,
+        supported: true,
+        lineCount: model.lineCount,
+      },
+      analysisStatus: "unsupported",
+      findings: [],
+      skippedChecks: profile.rules.map((id) => ({
+        ruleId: id,
+        title: RULES_BY_ID[id]?.title ?? id,
+        status: "not_applicable",
+        reason: `The selected baseline "${profile.id}" has no rule for the detected format ${model.format}.`,
+      })),
+      parserDiagnostics: model.diagnostics.map((d) => ({
+        code: d.code, status: d.status, severity: d.severity, line: d.line,
+        message: d.message,
+      })),
+      meta: {
+        baselineNotApplicable: `The selected baseline "${profile.id}" has no rule for the detected format ${model.format}. No rule was evaluated.`,
+      },
+    };
+  }
+
   const findings = rules.map((r) => evaluate(r, model, content, meta));
 
   const hasInconclusive = findings.some((f) => f.status === "inconclusive") || model.status === "inconclusive";
@@ -401,12 +542,14 @@ export function analyze(input, options = {}) {
         hooksNotExecuted: model.hooks.present
           ? "Hook directives (PreUp, PostUp, PreDown, PostDown) were recorded but not executed or evaluated."
           : null,
+        pqcNote: "WireGuard has no hybrid post-quantum key exchange. PresharedKey is its only static symmetric mitigation; external mechanisms such as Rosenpass are not inspected.",
       }
     : {
         includesNotResolved: model.includes.length > 0
           ? "Include directives were recorded but not resolved. Run the scanner on each included file."
           : null,
         templatesPresent: model.templates.length > 0,
+        pqcNote: "Post-quantum checks inspect proposal keywords only. strongSwan version, ML-KEM plugin/backend availability, certificate/signature algorithms and the negotiated key exchange are not verified.",
       };
 
   return {
